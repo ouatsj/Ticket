@@ -43,12 +43,22 @@ class Rapport_arret_compte extends MY_Controller
         return $map;
     }
 
-    protected function _sousgares_list()
+    protected function _sousgares_list($ekey)
     {
         return $this->db->query(
-            "SELECT idsousgare, nomsousgare, gareprinceid
-             FROM sousgare
-             ORDER BY gareprinceid ASC, nomsousgare ASC"
+            "SELECT DISTINCT sg.idsousgare,
+                    sg.nomsousgare,
+                    sg.gareprinceid,
+                    COALESCE(NULLIF(TRIM(ge.nom_gaep), ''), g.garenom, sg.gareprinceid) AS garenom
+             FROM sousgare sg
+             JOIN gare_exp ge ON ge.code_gaexp = sg.gareprinceid
+             LEFT JOIN gares g ON g.idengare = sg.gareprinceid
+             JOIN compagnies c ON ge.id_compagd = c.cle_compagnie
+             JOIN entreprise e ON c.id_entrep = e.id_entreprise
+             WHERE e.ekey = ?
+               AND EXISTS (SELECT 1 FROM lignes lg WHERE lg.gaexp_lg = sg.gareprinceid)
+             ORDER BY garenom ASC, sg.nomsousgare ASC",
+            array((int) $ekey)
         )->result();
     }
 
@@ -75,12 +85,15 @@ class Rapport_arret_compte extends MY_Controller
                     u.first_name,
                     u.last_name,
                     ul.guser,
+                    COALESCE(NULLIF(TRIM(ge.nom_gaep), ''), g.garenom, ul.guser) AS garenom,
                     ar.userole
              FROM attributions_role ar
              JOIN user_login ul ON ul.uid_login = ar.idgestcompte
              JOIN compte_user cu ON cu.cpuser_id = ul.uid_usercpte
              JOIN utilisateurs u ON u.uid = cu.userlog_id
              JOIN entreprise e ON u.cle_comp = e.ekey
+             LEFT JOIN gare_exp ge ON ge.code_gaexp = ul.guser
+             LEFT JOIN gares g ON g.idengare = ul.guser
              WHERE " . implode(' AND ', $where) . "
              ORDER BY cu.username ASC, u.first_name ASC, u.last_name ASC",
             $binds
@@ -122,7 +135,13 @@ class Rapport_arret_compte extends MY_Controller
         $gareFilter = null;
         if ($idsousgare > 0) {
             $sgRow = $this->db->query(
-                "SELECT idsousgare, nomsousgare, gareprinceid FROM sousgare WHERE idsousgare = ? LIMIT 1",
+                "SELECT sg.idsousgare, sg.nomsousgare, sg.gareprinceid,
+                        COALESCE(NULLIF(TRIM(ge.nom_gaep), ''), g.garenom, sg.gareprinceid) AS garenom
+                 FROM sousgare sg
+                 LEFT JOIN gare_exp ge ON ge.code_gaexp = sg.gareprinceid
+                 LEFT JOIN gares g ON g.idengare = sg.gareprinceid
+                 WHERE sg.idsousgare = ?
+                 LIMIT 1",
                 array($idsousgare)
             )->row();
             if ($sgRow) {
@@ -148,12 +167,15 @@ class Rapport_arret_compte extends MY_Controller
 
         $sql = "SELECT aca.*,
                        sg.nomsousgare,
+                       MAX(COALESCE(NULLIF(TRIM(ge.nom_gaep), ''), g.garenom, aca.gare_code)) AS garenom,
                        MAX(cu.username) AS username,
                        MAX(u.first_name) AS first_name,
                        MAX(u.last_name) AS last_name,
                        MAX(ul.guser) AS guser
                 FROM arret_compte_audit aca
                 LEFT JOIN sousgare sg ON sg.idsousgare = aca.idsousgare
+                LEFT JOIN gare_exp ge ON ge.code_gaexp = aca.gare_code
+                LEFT JOIN gares g ON g.idengare = aca.gare_code
                 LEFT JOIN attributions_role ar ON ar.roleattribut = aca.roleattribut
                 LEFT JOIN user_login ul ON ul.uid_login = ar.idgestcompte
                 LEFT JOIN compte_user cu ON cu.cpuser_id = ul.uid_usercpte
@@ -189,7 +211,7 @@ class Rapport_arret_compte extends MY_Controller
         $this->property['idsousgare'] = $idsousgare;
         $this->property['current_sg'] = $sgRow;
         $this->property['roleattribut'] = $roleattribut;
-        $this->property['sousgares'] = $this->_sousgares_list();
+        $this->property['sousgares'] = $this->_sousgares_list($ckey);
         $this->property['guichetiers'] = $this->_guichetiers_list($ckey, $gareFilter);
         $this->property['rows'] = $rows;
         $this->property['total_montant'] = $totalMontant;

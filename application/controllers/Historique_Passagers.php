@@ -626,12 +626,26 @@
                 'num_siege_categorie' => NULL,
                 'statut_reprog' => NULL,
             );
+            $pasRow = $this->db->query(
+                "SELECT statutvente FROM passager WHERE code_passager = ? AND BINARY code_ticket = ? LIMIT 1",
+                array($cdtp, $cdt)
+            )->row();
+            if ($pasRow && (int) $pasRow->statutvente === 2) {
+                $delarray['actif_pas'] = 1;
+            }
             $this->m_passager->update($cdtp, $cdt, $delarray);
 
             $arrayrep = array(
                 'code_report' => $cdrp,
             );
             $arraycoderep = $this->m_report->del($cdrp, $arrayrep);
+            // Supprimer aussi les éventuelles lignes report des segments secondaires multi-correspondances.
+            if ($cdrp !== null && $cdrp !== '') {
+                $this->db->query(
+                    "DELETE FROM report WHERE code_report LIKE ?",
+                    array($cdrp . 'S%')
+                );
+            }
 
                 $this->property['UPDATE_SUCCESS'] = TRUE;
 

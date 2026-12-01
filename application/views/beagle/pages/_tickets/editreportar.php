@@ -83,13 +83,16 @@
                         $codb = substr($cdbus, 6, 6);
 
                         $dat = explode("-", $reponse->date_progr);
-                        $day = $dat[2]. '-'. $dat[1]. '-' .$dat[0];?>
+                        $day = $dat[2]. '-'. $dat[1]. '-' .$dat[0];
+                        $ligne_aff = (!empty($item->id_escale_vente) && !empty($item->nom_dest_vente) && !empty($item->nom_gaep))
+                            ? ($item->nom_gaep . '-' . ticket_destination_label($item))
+                            : (!empty($item->lignetineraire_vendu) ? $item->lignetineraire_vendu : $item->nom_ligne);?>
                    
                             <tr><td width="25%" style="font-size: 15px;"><?= $item->code_ticket; ?></td><td colspan="2" align=left style="font-size: 15px;"></td><td align=center style="font-size: 12px;"><?= $item->nom_client; ?> <?= $item->prenom_client; ?></td><td align=center style="font-size: 9px;"><?= $item->tamponcod; ?> <?= htmlspecialchars(ticket_emis_texte(isset($item) ? $item : null, $dtoday, isset($conex) ? $conex : null), ENT_QUOTES, 'UTF-8'); ?></td><td style="font-size: 9px;"></td>
                             </tr>
-                            <tr><td style="font-size: 15px;"><?= $fiche->codeticket; ?></td><td colspan="2" align=left style="font-size: 17px;"></td><td align=center><?= $item->nom_ligne; ?></td><td align=left>ALLER</td><td align=left>RETOUR</td></tr>
+                            <tr><td style="font-size: 15px;"><?= $fiche->codeticket; ?></td><td colspan="2" align=left style="font-size: 17px;"></td><td align=center><?= $ligne_aff; ?></td><td align=left>ALLER</td><td align=left>RETOUR</td></tr>
 
-                            <tr><td align=left style="font-size: 15px;"><?= $item->nom_ligne; ?></td><td colspan="2" align=left style="font-size: 12px;"></td><td align=center style="font-size: 13px;">QUARTIER:<?= $item->quart;?></td><td style="font-size: 15px;" align=left><?= $fiche->codeticket; ?></td><td style="font-size: 15px;" align=left><?= $fiche->codeticket; ?></td>
+                            <tr><td align=left style="font-size: 15px;"><?= $ligne_aff; ?></td><td colspan="2" align=left style="font-size: 12px;"></td><td align=center style="font-size: 13px;">QUARTIER:<?= $item->quart;?></td><td style="font-size: 15px;" align=left><?= $fiche->codeticket; ?></td><td style="font-size: 15px;" align=left><?= $fiche->codeticket; ?></td>
                             </tr>
                             <tr><td align=left><?= $ressougare->nomsousgare; ?></td><td align=left colspan="2" style="font-size: 10px;"></td><td align=center style="font-size: 12px;"></td><td align=left style="font-size: 15px;"><?= $ressougare->nomsousgare; ?>:<?= $day;?></td><td align=left style="font-size: 15px;">DATE:</td>
                             </tr>

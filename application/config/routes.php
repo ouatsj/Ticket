@@ -406,5 +406,10 @@
 
             $route['cdnhealth/report'] = 'cdnhealth/report';
 
+            $route['corbeille/(:num)'] = 'Corbeille/index/$1';
+            $route['corbeille/(:num)/valider/(:num)'] = 'Corbeille/valider/$1/$2';
+            $route['corbeille/(:num)/restaurer/(:num)'] = 'Corbeille/restaurer/$1/$2';
+            $route['corbeille/(:num)/vider'] = 'Corbeille/vider/$1';
+
             $route['404_override'] = '';
             $route['translate_uri_dashes'] = FALSE;

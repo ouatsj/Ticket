@@ -518,6 +518,14 @@
              href="<?= site_url('rapport_arret_compte/' . $this->session->company->ekey) . (!empty($bus_stop->idsousgare) ? ('?idsousgare=' . (int) $bus_stop->idsousgare) : ''); ?>">
             <i class="fas fa-file-invoice-dollar"></i>&nbsp;Rapports arrêts de compte&nbsp;
           </a>
+          <?php $corbeille_nb = function_exists('corbeille_count_pending') ? (int) corbeille_count_pending() : 0; ?>
+          <a class="btn btn-danger btn-space"
+             href="<?= site_url('corbeille/' . $this->session->company->ekey); ?>">
+            <i class="fas fa-trash-restore"></i>&nbsp;Corbeille
+            <?php if ($corbeille_nb > 0): ?>
+              <span class="badge badge-light ml-1"><?= $corbeille_nb; ?></span>
+            <?php endif; ?>
+          </a>
         </div>
       </div>
     </div>

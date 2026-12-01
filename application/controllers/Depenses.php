@@ -431,18 +431,9 @@
                 return;
             }
             $id = (int) $dep;
-            $ligne = $this->db->query(
-                'SELECT id_depense, idcaisse_depens FROM depense WHERE id_depense = ? LIMIT 1',
-                array($id)
-            )->row();
-            $idcaisse = ($ligne && isset($ligne->idcaisse_depens)) ? (int) $ligne->idcaisse_depens : 0;
             $retour = saisie_url_retour();
-            if (!$ligne || !saisie_peut_supprimer($idcaisse)) {
-                $this->session->set_flashdata('error', 'Cette dépense ne peut pas être supprimée.');
-            } else {
-                $this->db->query('DELETE FROM depense WHERE id_depense = ? LIMIT 1', array($id));
-                $this->session->set_flashdata('success', 'La dépense a été supprimée définitivement.');
-            }
+            $res = corbeille_supprimer_operation('depense', $id);
+            $this->session->set_flashdata($res['ok'] ? 'success' : 'error', $res['message']);
             if ($retour !== '') {
                 redirect($retour . caissier_escale_query_suffix());
                 return;

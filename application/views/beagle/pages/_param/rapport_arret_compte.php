@@ -6,7 +6,7 @@ $voirBase = site_url('rapport_arret_compte/' . $ckey . '/voir');
     <h1 class="h3 mb-1">
         Rapports d’arrêt de compte guichet
         <?php if (!empty($current_sg)): ?>
-            <small class="text-primary">— <?= htmlspecialchars($current_sg->gareprinceid . ' / ' . $current_sg->nomsousgare, ENT_QUOTES, 'UTF-8'); ?></small>
+            <small class="text-primary">— <?= htmlspecialchars((!empty($current_sg->garenom) ? $current_sg->garenom : $current_sg->gareprinceid) . ' / ' . $current_sg->nomsousgare, ENT_QUOTES, 'UTF-8'); ?></small>
         <?php endif; ?>
     </h1>
     <p class="text-muted mb-3">
@@ -32,7 +32,7 @@ $voirBase = site_url('rapport_arret_compte/' . $ckey . '/voir');
                     <option value="0">— Toutes les sous-gares —</option>
                     <?php foreach ($sousgares as $sg): ?>
                         <option value="<?= (int) $sg->idsousgare; ?>" <?= ((int) $idsousgare === (int) $sg->idsousgare) ? 'selected' : ''; ?>>
-                            <?= htmlspecialchars($sg->gareprinceid . ' — ' . $sg->nomsousgare, ENT_QUOTES, 'UTF-8'); ?>
+                            <?= htmlspecialchars((!empty($sg->garenom) ? $sg->garenom : $sg->gareprinceid) . ' — ' . $sg->nomsousgare, ENT_QUOTES, 'UTF-8'); ?>
                         </option>
                     <?php endforeach; ?>
                 </select>
@@ -48,8 +48,8 @@ $voirBase = site_url('rapport_arret_compte/' . $ckey . '/voir');
                         if ($nom !== '' && strcasecmp($nom, $usr) !== 0) {
                             $lbl .= ' — ' . $nom;
                         }
-                        if (empty($current_sg) && !empty($g->guser)) {
-                            $lbl .= ' [' . $g->guser . ']';
+                        if (empty($current_sg) && (!empty($g->garenom) || !empty($g->guser))) {
+                            $lbl .= ' [' . (!empty($g->garenom) ? $g->garenom : $g->guser) . ']';
                         }
                     ?>
                         <option value="<?= (int) $g->roleattribut; ?>" <?= ((int) $roleattribut === (int) $g->roleattribut) ? 'selected' : ''; ?>>
@@ -111,9 +111,10 @@ $voirBase = site_url('rapport_arret_compte/' . $ckey . '/voir');
                         if ($nom === '') {
                             $nom = !empty($r->username) ? $r->username : ('Opérateur #' . $r->roleattribut);
                         }
+                        $gareNom = !empty($r->garenom) ? $r->garenom : $r->gare_code;
                         $sgLabel = !empty($r->nomsousgare)
-                            ? ($r->gare_code . ' — ' . $r->nomsousgare)
-                            : ($r->gare_code . ' (gare entière)');
+                            ? ($gareNom . ' — ' . $r->nomsousgare)
+                            : ($gareNom . ' (gare entière)');
                     ?>
                         <tr>
                             <td><?= htmlspecialchars($r->created_at, ENT_QUOTES, 'UTF-8'); ?></td>

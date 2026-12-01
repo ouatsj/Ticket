@@ -158,10 +158,45 @@ $colCount = max(1, count($columns));
                             <?php endforeach; ?>
                         </tbody>
                         <tfoot>
-                            <tr>
-                                <th colspan="<?= max(1, $colCount - 1); ?>">TOTAL</th>
-                                <th class="text-right"><?= $fmt($total); ?></th>
-                            </tr>
+                            <?php
+                            $nbrColIdx = null;
+                            foreach (array_values($columns) as $cIdx => $cDef) {
+                                if (isset($cDef['key']) && $cDef['key'] === 'nbr') {
+                                    $nbrColIdx = $cIdx;
+                                    break;
+                                }
+                            }
+                            if ($nbrColIdx !== null && $nbrColIdx < $colCount - 1):
+                                $totalNbr = 0;
+                                foreach ($lignes as $row) {
+                                    if (isset($row['nbr']) && is_numeric($row['nbr'])) {
+                                        $totalNbr += (int) round((float) $row['nbr']);
+                                    }
+                                }
+                            ?>
+                                <tr>
+                                    <?php foreach (array_values($columns) as $cIdx => $cDef): ?>
+                                        <?php
+                                        $cAlign = isset($cDef['align']) ? $cDef['align'] : 'left';
+                                        $cCls = ($cAlign === 'right') ? 'text-right' : (($cAlign === 'center') ? 'text-center' : '');
+                                        ?>
+                                        <?php if ($cIdx === $nbrColIdx): ?>
+                                            <th class="<?= $cCls; ?>"><?= ($cIdx === 0 ? 'TOTAL : ' : '') . $fmt($totalNbr); ?></th>
+                                        <?php elseif ($cIdx === $colCount - 1): ?>
+                                            <th class="text-right"><?= $fmt($total); ?></th>
+                                        <?php elseif ($cIdx === 0): ?>
+                                            <th>TOTAL</th>
+                                        <?php else: ?>
+                                            <th></th>
+                                        <?php endif; ?>
+                                    <?php endforeach; ?>
+                                </tr>
+                            <?php else: ?>
+                                <tr>
+                                    <th colspan="<?= max(1, $colCount - 1); ?>">TOTAL</th>
+                                    <th class="text-right"><?= $fmt($total); ?></th>
+                                </tr>
+                            <?php endif; ?>
                         </tfoot>
                     </table>
 

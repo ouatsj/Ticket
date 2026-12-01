@@ -1362,18 +1362,9 @@
                 return;
             }
             $id = (int) $recet;
-            $ligne = $this->db->query(
-                'SELECT id_recette, idcaisse FROM recette WHERE id_recette = ? LIMIT 1',
-                array($id)
-            )->row();
-            $idcaisse = ($ligne && isset($ligne->idcaisse)) ? (int) $ligne->idcaisse : 0;
             $retour = saisie_url_retour();
-            if (!$ligne || !saisie_peut_supprimer($idcaisse)) {
-                $this->session->set_flashdata('error', 'Cette recette ne peut pas être supprimée.');
-            } else {
-                $this->db->query('DELETE FROM recette WHERE id_recette = ? LIMIT 1', array($id));
-                $this->session->set_flashdata('success', 'La recette a été supprimée définitivement.');
-            }
+            $res = corbeille_supprimer_operation('recette', $id);
+            $this->session->set_flashdata($res['ok'] ? 'success' : 'error', $res['message']);
             if ($retour !== '') {
                 redirect($retour);
                 return;
@@ -12179,18 +12170,9 @@
                 return;
             }
             $id = (int) $idvers;
-            $ligne = $this->db->query(
-                'SELECT id_versements, idcaisse_versement FROM versements WHERE id_versements = ? LIMIT 1',
-                array($id)
-            )->row();
-            $idcaisse = ($ligne && isset($ligne->idcaisse_versement)) ? (int) $ligne->idcaisse_versement : 0;
             $retour = saisie_url_retour();
-            if (!$ligne || !saisie_peut_supprimer($idcaisse)) {
-                $this->session->set_flashdata('error', 'Ce versement ne peut pas être supprimé.');
-            } else {
-                $this->db->query('DELETE FROM versements WHERE id_versements = ? LIMIT 1', array($id));
-                $this->session->set_flashdata('success', 'Le versement a été supprimé définitivement.');
-            }
+            $res = corbeille_supprimer_operation('versement', $id);
+            $this->session->set_flashdata($res['ok'] ? 'success' : 'error', $res['message']);
             if ($retour !== '') {
                 redirect($retour . (function_exists('caissier_escale_query_suffix') ? caissier_escale_query_suffix() : ''));
                 return;

@@ -1642,12 +1642,47 @@
                 }
                 $them .= '</tr>';
             }
-            $span = max(1, $n - 1);
-            $them .= '<tr><td width="' . ($w * $span) . '%" align="left"><strong>TOTAL</strong></td>'
-                . '<td width="' . $w . '%" align="right"><strong>'
-                . number_format($total, 0, '', ' ') . '</strong></td></tr>';
-            $them .= '</tbody></table>';
-            $them .= '<h2>SOMME:' . number_format($total, 0, '', ' ') . ' </h2>';
+            $colList = array_values($columns);
+            $nbrColIdx = null;
+            foreach ($colList as $cIdx => $cDef) {
+                if (isset($cDef['key']) && $cDef['key'] === 'nbr') {
+                    $nbrColIdx = $cIdx;
+                    break;
+                }
+            }
+            $totalNbr = 0;
+            if ($nbrColIdx !== null && $nbrColIdx < $n - 1) {
+                foreach ($lignes as $row) {
+                    if (isset($row['nbr']) && is_numeric($row['nbr'])) {
+                        $totalNbr += (int) round((float) $row['nbr']);
+                    }
+                }
+                $them .= '<tr>';
+                foreach ($colList as $cIdx => $cDef) {
+                    $cAlign = isset($cDef['align']) ? $cDef['align'] : 'left';
+                    if ($cIdx === $nbrColIdx) {
+                        $lblNbr = ($cIdx === 0 ? 'TOTAL : ' : '') . number_format($totalNbr, 0, '', ' ');
+                        $them .= '<td width="' . $w . '%" align="' . $cAlign . '"><strong>' . $lblNbr . '</strong></td>';
+                    } elseif ($cIdx === $n - 1) {
+                        $them .= '<td width="' . $w . '%" align="right"><strong>' . number_format($total, 0, '', ' ') . '</strong></td>';
+                    } elseif ($cIdx === 0) {
+                        $them .= '<td width="' . $w . '%" align="left"><strong>TOTAL</strong></td>';
+                    } else {
+                        $them .= '<td width="' . $w . '%"></td>';
+                    }
+                }
+                $them .= '</tr>';
+                $them .= '</tbody></table>';
+                $them .= '<h2>TOTAL NOMBRE : ' . number_format($totalNbr, 0, '', ' ')
+                    . ' &nbsp;&nbsp;|&nbsp;&nbsp; SOMME : ' . number_format($total, 0, '', ' ') . '</h2>';
+            } else {
+                $span = max(1, $n - 1);
+                $them .= '<tr><td width="' . ($w * $span) . '%" align="left"><strong>TOTAL</strong></td>'
+                    . '<td width="' . $w . '%" align="right"><strong>'
+                    . number_format($total, 0, '', ' ') . '</strong></td></tr>';
+                $them .= '</tbody></table>';
+                $them .= '<h2>SOMME:' . number_format($total, 0, '', ' ') . ' </h2>';
+            }
 
             $sigHtml = '';
             if ($readable || $agentSig !== '' || $convSig !== '') {
@@ -1709,9 +1744,26 @@
                 }
                 fputcsv($out, $line, ';');
             }
-            $tot = array_fill(0, max(0, count($columns) - 1), '');
-            if (count($columns) > 0) {
+            $colList = array_values($columns);
+            $nbrColIdx = null;
+            foreach ($colList as $cIdx => $cDef) {
+                if (isset($cDef['key']) && $cDef['key'] === 'nbr') {
+                    $nbrColIdx = $cIdx;
+                    break;
+                }
+            }
+            $tot = array_fill(0, max(0, count($colList) - 1), '');
+            if (count($colList) > 0) {
                 $tot[0] = 'TOTAL';
+            }
+            if ($nbrColIdx !== null && $nbrColIdx < count($colList) - 1) {
+                $totalNbr = 0;
+                foreach ($lignes as $row) {
+                    if (isset($row['nbr']) && is_numeric($row['nbr'])) {
+                        $totalNbr += (int) round((float) $row['nbr']);
+                    }
+                }
+                $tot[$nbrColIdx] = ($nbrColIdx === 0 ? 'TOTAL : ' : '') . $totalNbr;
             }
             $tot[] = (int) $total;
             fputcsv($out, $tot, ';');

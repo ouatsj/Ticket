@@ -292,6 +292,129 @@
             return $this->sale_svc->sieges_sont_vendables($pairs, array('allow_tampon' => true));
         }
 
+        /**
+         * Verrouille la ligne passager d’origine dans la transaction active
+         * (anti double-clic concurrent) et vérifie qu’elle n’a pas déjà été reportée.
+         */
+        protected function _reprog_lock_origine_non_reporte($cdpa)
+        {
+            $code = trim((string) $cdpa);
+            if ($code === '') {
+                return true;
+            }
+            $row = $this->db->query(
+                "SELECT statut_reprog FROM passager WHERE code_passager = ? LIMIT 1 FOR UPDATE",
+                array($code)
+            )->row();
+            if ($row && isset($row->statut_reprog) && (string) $row->statut_reprog === 'repor') {
+                return false;
+            }
+            return true;
+        }
+
+        /**
+         * Vérifie de façon atomique (dans une transaction active) que chaque
+         * couple (code_pro, num_siege) est libre avec verrou FOR UPDATE.
+         */
+        protected function _reprog_lock_and_check_sieges_libres(array $pairs)
+        {
+            foreach ($pairs as $pair) {
+                if (!is_array($pair) || count($pair) < 2) {
+                    return false;
+                }
+                $cp = trim((string) $pair[0]);
+                $sg = trim((string) $pair[1]);
+                if ($cp === '' || $sg === '') {
+                    return false;
+                }
+                $busy = $this->db->query(
+                    "SELECT code_passager FROM passager
+                     WHERE code_pro = ? AND num_siege_categorie = ? AND IFNULL(actif_pas, 0) = 0
+                     LIMIT 1 FOR UPDATE",
+                    array($cp, $sg)
+                )->row();
+                if ($busy) {
+                    return false;
+                }
+            }
+            return $this->_sale_sieges_sont_libres($pairs);
+        }
+
+        /**
+         * Génère un code_report unique garanti sans collision (COUNT + boucle).
+         */
+        protected function _reprog_next_code_report($reg, $usen, $iduser, $today)
+        {
+            $repors = $this->db->query(
+                "SELECT COUNT(code_report) AS id FROM report r WHERE r.date = ?",
+                array($today)
+            )->row();
+            $seq = ($repors ? (int) $repors->id : 0) + 1;
+            $ymd = mdate('%y%m%d', now('UTC'));
+            do {
+                $codrep = $reg . $ymd . $seq . $usen . $iduser;
+                $exists = $this->db->query(
+                    "SELECT 1 FROM report WHERE code_report = ? LIMIT 1",
+                    array($codrep)
+                )->row();
+                if (!$exists) {
+                    return $codrep;
+                }
+                $seq++;
+            } while ($seq < 1000000);
+            return $reg . $ymd . uniqid() . $usen . $iduser;
+        }
+
+        /**
+         * Génère un couple (code_passager, code_ticket) unique garanti sans collision.
+         */
+        protected function _reprog_next_passager_codes($gidc, $usen, $iduser, $today)
+        {
+            $passecompter = $this->db->query(
+                "SELECT COUNT(code_passager) AS id FROM passager p
+                 WHERE p.datep_create = ? AND p.idcptuser = ? AND p.code_ticket != 'R' AND p.statut_code = 'vendu'",
+                array($today, $iduser)
+            )->row();
+            $passecompt = $this->db->query(
+                "SELECT COUNT(code_passager) AS id FROM passager p WHERE p.datep_create = ?",
+                array($today)
+            )->row();
+            $seqPas = ($passecompter ? (int) $passecompter->id : 0) + 1;
+            $seqTck = ($passecompt ? (int) $passecompt->id : 0) + 1;
+            $ymd = mdate('%y%m%d', now('UTC'));
+            $md = mdate('%m%d', now('UTC'));
+
+            do {
+                $tampon = $ymd . $seqPas . $gidc . $usen . $iduser;
+                $exP = $this->db->query(
+                    "SELECT 1 FROM passager WHERE code_passager = ? LIMIT 1",
+                    array($tampon)
+                )->row();
+                $exT = $exP ? true : (bool) $this->db->query(
+                    "SELECT 1 FROM tamponcode WHERE tamponcod = ? LIMIT 1",
+                    array($tampon)
+                )->row();
+                if (!$exP && !$exT) {
+                    break;
+                }
+                $seqPas++;
+            } while ($seqPas < 1000000);
+
+            do {
+                $cdtick = $md . $seqTck . $usen . $iduser;
+                $exC = $this->db->query(
+                    "SELECT 1 FROM passager WHERE BINARY code_ticket = ? LIMIT 1",
+                    array($cdtick)
+                )->row();
+                if (!$exC) {
+                    break;
+                }
+                $seqTck++;
+            } while ($seqTck < 1000000);
+
+            return array($tampon, $cdtick);
+        }
+
         protected function _sale_siegepassager_json($code_pro, $num_siege)
         {
             if (!isset($this->sale_svc)) {
@@ -1198,9 +1321,6 @@
             if ((string) $this->input->post('reprog_is_transit_ticket') !== '1') {
                 return;
             }
-            $mode = strtolower(trim((string) $this->input->post('reprog_mode')));
-            // Transit → direct unique : ne pas bloquer les jambes 2..N.
-            $collapseDirect = ($mode !== 'transit');
 
             $nOrig = (int) $this->input->post('reprog_nbr_jambes_origine');
             if ($nOrig < 2) {
@@ -1216,23 +1336,21 @@
                 if (!$cdpa || !$cdpt) {
                     continue;
                 }
+                // Conserver prixvente et statutvente des jambes d’origine :
+                // en Transit → Direct, la jambe 1 conserve son propre prix partiel,
+                // donc écraser les jambes 2..N à prixvente=0 / statutvente=2 ferait
+                // disparaître leur montant du CA, des états et de l’arrêt de compte.
+                // actif_pas=1 + statut_reprog='repor' libère siège/embarquement tout
+                // en gardant la vente comptabilisée (cf. arret_compte_complet_helper).
                 $upd = array(
                     'num_siege_categorie' => null,
+                    'actif_pas' => 1,
                     'statut_reprog' => 'repor',
                 );
-                if ($collapseDirect) {
-                    // Déjà encaissé sur la jambe conservée : ne plus recompter celles-ci.
-                    $upd['statutvente'] = self::REPROG_STATUTVENTE_HORS_CA;
-                    $upd['prixvente'] = 0;
-                } else {
-                    $upd['actif_pas'] = 1;
-                }
                 $this->m_passager->update($cdpa, $cdpt, $upd);
-                if (!$collapseDirect) {
-                    $tamp = $this->input->post('codeticketsclienttransit' . $suffix);
-                    if ($tamp) {
-                        $this->m_tamponcode->update($tamp, array('actif_tamp' => 1));
-                    }
+                $tamp = $this->input->post('codeticketsclienttransit' . $suffix);
+                if ($tamp) {
+                    $this->m_tamponcode->update($tamp, array('actif_tamp' => 1));
                 }
             }
         }
@@ -1600,13 +1718,33 @@
         }
 
         /**
-         * Après report : rattacher l'escale déjà vendue au nouveau programme (destination ticket = escale).
+         * Après report : rattacher l'escale déjà vendue au nouveau programme (destination ticket = escale),
+         * avec repli sur le ticket d'origine en base si les champs POST escale sont vides,
+         * et mise à jour de lignetineraire_vendu en {DEPART}-{ESCALE}.
          */
-        protected function _reprog_apply_preserved_escale($code_passager, $code_ticket, $code_pro)
+        protected function _reprog_apply_preserved_escale($code_passager, $code_ticket, $code_pro, $code_passager_origine = null)
         {
             $idEsc = (int) $this->input->post('id_escale_vente_reprog');
             $codeG = trim((string) $this->input->post('code_gadest_vente_reprog'));
             $nomD = trim((string) $this->input->post('nom_dest_vente_reprog'));
+
+            // Repli fiable sur la ligne passager d'origine en base si le POST est vide.
+            if ($idEsc <= 0 && $codeG === '' && $nomD === '') {
+                $srcCode = trim((string) ($code_passager_origine !== null && $code_passager_origine !== '' ? $code_passager_origine : $code_passager));
+                if ($srcCode !== '') {
+                    $srcRow = $this->db->query(
+                        "SELECT id_escale_vente, code_gadest_vente, nom_dest_vente
+                         FROM passager WHERE code_passager = ? LIMIT 1",
+                        array($srcCode)
+                    )->row();
+                    if ($srcRow) {
+                        $idEsc = isset($srcRow->id_escale_vente) ? (int) $srcRow->id_escale_vente : 0;
+                        $codeG = isset($srcRow->code_gadest_vente) ? trim((string) $srcRow->code_gadest_vente) : '';
+                        $nomD = isset($srcRow->nom_dest_vente) ? trim((string) $srcRow->nom_dest_vente) : '';
+                    }
+                }
+            }
+
             if ($idEsc <= 0 && $codeG === '' && $nomD === '') {
                 return;
             }
@@ -1621,6 +1759,23 @@
                 false
             );
             if (!empty($fields)) {
+                // Mettre à jour lignetineraire_vendu avec l'escale (ex. BOBO-SIKASSO et non BOBO-BAMAKO).
+                $escDestLabel = !empty($fields['nom_dest_vente']) ? trim((string) $fields['nom_dest_vente']) : $nomD;
+                if ($escDestLabel !== '') {
+                    $gaRow = $this->db->query(
+                        "SELECT ex.nom_gaep
+                         FROM programme pr
+                         JOIN ligne_heure lh ON lh.id_ligneheure = pr.id_heur
+                         JOIN lignes lg ON lg.ident_ligne = lh.ligne_id
+                         JOIN gare_exp ex ON ex.code_gaexp = lg.gaexp_lg
+                         WHERE pr.code_progr = ?
+                         LIMIT 1",
+                        array($code_pro)
+                    )->row();
+                    if ($gaRow && !empty($gaRow->nom_gaep)) {
+                        $fields['lignetineraire_vendu'] = trim((string) $gaRow->nom_gaep) . '-' . $escDestLabel;
+                    }
+                }
                 $this->m_passager->update($code_passager, $code_ticket, $fields);
             }
         }
@@ -1686,7 +1841,14 @@
             foreach ($segs as $s) {
                 $pairs[] = array($s['code_progr'], $s['siege']);
             }
-            if (!$this->_sale_sieges_sont_libres($pairs)) {
+            $this->db->trans_begin();
+            if (!$this->_reprog_lock_origine_non_reporte($cdpa_old)) {
+                $this->db->trans_rollback();
+                $this->_reprog_refuse_redirect($gidc, $iduser, $sgid);
+                return;
+            }
+            if (!$this->_reprog_lock_and_check_sieges_libres($pairs)) {
+                $this->db->trans_rollback();
                 if (isset($this->session) && method_exists($this->session, 'set_flashdata')) {
                     $this->session->set_flashdata(
                         'reprog_error',
@@ -1701,10 +1863,7 @@
                 return;
             }
 
-            $repors = $this->db->query(
-                "SELECT COUNT(code_report) AS id FROM report r WHERE r.date = " . $this->db->escape($today)
-            )->row();
-            $codrep = $reg . mdate('%y%m%d', now('UTC')) . ($repors->id + 1) . $usen . $iduser;
+            $codrep = $this->_reprog_next_code_report($reg, $usen, $iduser, $today);
 
             $tampo_pref = mdate('%y%m%d', now('UTC')) . 'TR' . $usen . $iduser;
             $tampo = $this->m_tamponcodetr->create(array('codtampon' => $tampo_pref));
@@ -1731,19 +1890,7 @@
             $si = -1;
             foreach ($segs as $s) {
                 $si++;
-                $passecompter = $this->db->query(
-                    "SELECT COUNT(code_passager) AS id FROM passager p
-                     WHERE p.datep_create = " . $this->db->escape($today) . "
-                     AND p.idcptuser = " . $this->db->escape($iduser) . "
-                     AND p.code_ticket != 'R' AND p.statut_code = 'vendu'"
-                )->row();
-                $passecompt = $this->db->query(
-                    "SELECT COUNT(code_passager) AS id FROM passager p
-                     WHERE p.datep_create = " . $this->db->escape($today)
-                )->row();
-
-                $cdtick = mdate('%m%d', now('UTC')) . ($passecompt->id + 1) . $usen . $iduser;
-                $tampon = mdate('%y%m%d', now('UTC')) . ($passecompter->id + 1) . $gidc . $usen . $iduser;
+                list($tampon, $cdtick) = $this->_reprog_next_passager_codes($gidc, $usen, $iduser, $today);
 
                 $this->m_tamponcode->create(array(
                     'tamponcod' => $tampon,
@@ -1774,6 +1921,7 @@
                     $quartLeg = 'Marche';
                 }
 
+                $nomLigneSeg = trim((string) $this->_reprog_nom_ligne_of_code($s['code_progr']));
                 $pas = array(
                     'code_passager' => $tampon,
                     'code_ticket' => $cdtick,
@@ -1793,26 +1941,17 @@
                     'createpas_at' => now('UTC'),
                     'datep_create' => mdate('%Y-%m-%d', now('UTC')),
                 );
+                if ($nomLigneSeg !== '') {
+                    $pas['lignetineraire_vendu'] = $nomLigneSeg;
+                }
                 $statConf = trim((string) $this->input->post('statconfirmtransit'));
                 if ($statConf === 'confirm') {
                     $pas['statut_confirme'] = 'confirm';
                 }
                 $this->m_passager->create($pas);
-                // Dernière jambe : préserver l'escale déjà vendue (après create pour ne pas écraser le prix jambe).
-                if ($si === $lastSegIdx && $escaleIdPost > 0) {
-                    if (!isset($this->sale_svc)) {
-                        $this->load->library('sale_passager_service', null, 'sale_svc');
-                    }
-                    $escFields = $this->sale_svc->preserve_escale_on_programme(
-                        $s['code_progr'],
-                        $escaleIdPost,
-                        $escaleCodePost,
-                        $escaleNomPost,
-                        false
-                    );
-                    if (!empty($escFields)) {
-                        $this->m_passager->update($tampon, $cdtick, $escFields);
-                    }
+                // Dernière jambe : préserver l'escale déjà vendue (POST ou repli billet d'origine + lignetineraire_vendu).
+                if ($si === $lastSegIdx) {
+                    $this->_reprog_apply_preserved_escale($tampon, $cdtick, $s['code_progr'], $cdpa_old);
                 }
 
                 $rowTs = $this->db->query(
@@ -1849,6 +1988,23 @@
                     'date' => mdate('%Y/%m/%d', now('UTC')),
                 ));
             }
+
+            if ($this->db->trans_status() === FALSE) {
+                $this->db->trans_rollback();
+                if (isset($this->session) && method_exists($this->session, 'set_flashdata')) {
+                    $this->session->set_flashdata(
+                        'reprog_error',
+                        'Erreur technique lors de l’enregistrement du report multi-segments. Aucune donnée n’a été modifiée.'
+                    );
+                }
+                redirect(
+                    'gares/' . $this->session->company->ekey
+                    . '/gTc/' . $gidc . '/compte/' . $iduser . '/' . $sgid . '/'
+                    . mdate('%d/%m/%Y', now('UTC'))
+                );
+                return;
+            }
+            $this->db->trans_commit();
 
             $this->property['UPDATE_SUCCESS'] = true;
             $tf = $created[0]['typetarif'];
@@ -2944,12 +3100,16 @@
                 }
                 if($this->input->post('numsiegetransit')!= '')
                 {
-                    $repors = $this->db->query("SELECT COUNT(code_report) AS id FROM report r WHERE r.date = '$today'")->row();
+                    $this->db->trans_begin();
+                    if (!$this->_reprog_lock_origine_non_reporte($cdpa)) {
+                        $this->db->trans_rollback();
+                        $this->_reprog_refuse_redirect($gidc, $iduser, $sgid);
+                        return;
+                    }
 
-                    $codrep = $reg.mdate("%y%m%d", now('UTC')).($repors->id + 1).$usen.$iduser;
-
-                        if ($this->_sale_sieges_sont_libres(array(array($dpclient, $p_sieg))))
+                        if ($this->_reprog_lock_and_check_sieges_libres(array(array($dpclient, $p_sieg))))
                         {
+                            $codrep = $this->_reprog_next_code_report($reg, $usen, $iduser, $today);
 
                             $cdrpo = $this->input->post('compgcftranst');
 
@@ -2974,10 +3134,10 @@
                                     $passagerarray = array_merge($passagerarray, $collapse);
                                 }
 
-                                $passrid = $this->m_passager->update($cdpa, $cdpt, $passagerarray);
+                                    $passrid = $this->m_passager->update($cdpa, $cdpt, $passagerarray);
 
                                 if ($passrid != FALSE) {
-                                    $this->_reprog_apply_preserved_escale($cdpa, $cdpt, $dpclient);
+                                    $this->_reprog_apply_preserved_escale($cdpa, $cdpt, $dpclient, $cdpa);
                 
                                     $this->property['UPDATE_SUCCESS'] = TRUE;
                                     $arrayrep = array(
@@ -2993,14 +3153,7 @@
                             }
                             if($pcdrpo != $cdrpo)
                             {
-                                $passecompterrp = $this->db->query("SELECT COUNT(code_passager) AS id FROM passager p WHERE p.datep_create = '$today' AND p.idcptuser = '$iduser' AND p.code_ticket !='R' AND p.statut_code = 'vendu'")->row();
-                                
-                                $passecomptrp = $this->db->query("SELECT COUNT(code_passager) AS id FROM passager p WHERE p.datep_create = '$today'")->row();
-                                
-
-                                $cdtickrp = mdate("%m%d", now('UTC')).($passecomptrp->id + 1).$usen.$iduser;
-
-                                $tamponrp = mdate("%y%m%d", now('UTC')).($passecompterrp->id + 1).$gidc.$usen.$iduser;
+                                list($tamponrp, $cdtickrp) = $this->_reprog_next_passager_codes($gidc, $usen, $iduser, $today);
 
                                     $antamponrp = $this->input->post('lgecodeticketstransit');
 
@@ -3013,7 +3166,10 @@
                                         
                                     $this->m_tamponcode->create($arraycodetamponrp);
 
-                                       
+                                        $nomLigneCie = trim((string) $this->_reprog_nom_ligne_of_code($dpclient));
+                                        if ($nomLigneCie === '') {
+                                            $nomLigneCie = trim((string) $this->input->post('repligntransit'));
+                                        }
                                         $pasarray = array(
                                             'code_passager' => $tamponrp,
                                             'code_ticket' => $cdtickrp,
@@ -3033,6 +3189,9 @@
                                             'createpas_at' => now('UTC'),
                                             'datep_create' => mdate("%Y-%m-%d", now('UTC')),
                                         );
+                                        if ($nomLigneCie !== '') {
+                                            $pasarray['lignetineraire_vendu'] = $nomLigneCie;
+                                        }
                                         $statConfCie = trim((string) $this->input->post('statconfirmtransit'));
                                         if ($statConfCie === 'confirm') {
                                             $pasarray['statut_confirme'] = 'confirm';
@@ -3046,8 +3205,8 @@
                                             $pasarray['statutvente'] = self::REPROG_STATUTVENTE_HORS_CA;
                                         }
                                     $passrid = $this->m_passager->create($pasarray);
-                                    if ($passrid != FALSE) {
-                                        $this->_reprog_apply_preserved_escale($tamponrp, $cdtickrp, $dpclient);
+                                    if ($passrid !== FALSE) {
+                                        $this->_reprog_apply_preserved_escale($tamponrp, $cdtickrp, $dpclient, $cdpa1);
                                     }
                                     
                                         $arrayrep = array(
@@ -3160,24 +3319,6 @@
                                 }
                             }*/
                                 
-                            $dte = date('H:i', time('H:i')+3600);
-                                
-                            $result = $this->db->query("SELECT p.code_passager, p.code_ticket, p.code_pro, pr.code_progr, pr.id_heur, lh.heure_identif, h.heure, pr.date_progr FROM passager p
-                                JOIN programme pr ON p.code_pro = pr.code_progr
-                                JOIN ligne_heure lh ON pr.id_heur = lh.id_ligneheure
-                                JOIN lignes lg ON lh.ligne_id = lg.ident_ligne
-                                JOIN heures h ON lh.heure_identif = h.id_heure
-                                WHERE h.heure <= '$dte' AND pr.date_progr = '$today' AND p.code_ticket = 'R'")->result();
-                
-                                foreach ($result as $rew) {
-                                    $pasarrays = array(
-                                        'num_siege_categorie' => NULL,
-                                        'prixvente' => NULL,
-                                        'num_cat' => NULL,
-                                    );
-                                    $this->m_passager->update($rew->code_passager, $rew->code_ticket, $pasarrays);
-                                }
-                            
                                         $cp = $dpclient;
                                         $d = $this->input->post('numsiegetransit');
 
@@ -3188,7 +3329,39 @@
                                             'numsieg' => $this->input->post('numsiegetransit'),
                                         );
                                         
-                                    $this->m_tampon_siege->del($results->idtamp, $delarray);
+                                    if ($results && isset($results->idtamp)) {
+                                        $this->m_tampon_siege->del($results->idtamp, $delarray);
+                                    }
+
+                                if ($this->db->trans_status() === FALSE) {
+                                    $this->db->trans_rollback();
+                                    if (isset($this->session) && method_exists($this->session, 'set_flashdata')) {
+                                        $this->session->set_flashdata(
+                                            'reprog_error',
+                                            'Erreur technique lors de l’enregistrement du report. Aucune donnée n’a été modifiée.'
+                                        );
+                                    }
+                                    redirect('gares/'.$this->session->company->ekey.'/gTc/'. $gidc.'/compte/'. $iduser.'/'. $sgid.'/'. mdate("%d/%m/%Y", now('UTC')));
+                                    return;
+                                }
+                                $this->db->trans_commit();
+
+                                // Purge des réservations expirées hors transaction du report.
+                                $dte = date('H:i', time() + 3600);
+                                $result = $this->db->query("SELECT p.code_passager, p.code_ticket, p.code_pro, pr.code_progr, pr.id_heur, lh.heure_identif, h.heure, pr.date_progr FROM passager p
+                                    JOIN programme pr ON p.code_pro = pr.code_progr
+                                    JOIN ligne_heure lh ON pr.id_heur = lh.id_ligneheure
+                                    JOIN lignes lg ON lh.ligne_id = lg.ident_ligne
+                                    JOIN heures h ON lh.heure_identif = h.id_heure
+                                    WHERE h.heure <= '$dte' AND pr.date_progr = '$today' AND p.code_ticket = 'R'")->result();
+                                foreach ($result as $rew) {
+                                    $pasarrays = array(
+                                        'num_siege_categorie' => NULL,
+                                        'prixvente' => NULL,
+                                        'num_cat' => NULL,
+                                    );
+                                    $this->m_passager->update($rew->code_passager, $rew->code_ticket, $pasarrays);
+                                }
 
                                 if ($codnonpass === null || $codnonpass === '' || $codnonpass === 'null' || $conf == 'confirm') {
                                      
@@ -3202,7 +3375,13 @@
                         }
                         else
                         {
-                            
+                            $this->db->trans_rollback();
+                            if (isset($this->session) && method_exists($this->session, 'set_flashdata')) {
+                                $this->session->set_flashdata(
+                                    'reprog_error',
+                                    'Ce siège vient d’être attribué à un autre passager. Veuillez choisir un autre siège.'
+                                );
+                            }
                             redirect('gares/'.$this->session->company->ekey.'/gTc/'. $gidc.'/compte/'. $iduser.'/'. $sgid.'/'. mdate("%d/%m/%Y", now('UTC')));
                         }   
                 }

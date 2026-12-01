@@ -82,13 +82,16 @@
                               $nge = substr($nom, 6, 6);
 
                               $dat = explode("-", $item->date_progr);
-                              $day = $dat[2]. '-'. $dat[1]. '-' .$dat[0];?>
+                              $day = $dat[2]. '-'. $dat[1]. '-' .$dat[0];
+                              $ligne_aff = (!empty($item->id_escale_vente) && !empty($item->nom_dest_vente) && !empty($item->nom_gaep))
+                                  ? ($item->nom_gaep . '-' . ticket_destination_label($item))
+                                  : (!empty($item->lignetineraire_vendu) ? $item->lignetineraire_vendu : $item->nom_ligne);?>
                    
                                 <tr><td width="25%" style="font-size: 17px;"><?= $item->code_ticket; ?></td><td colspan="3" align=left><?= $item->nom_client; ?> <?= $item->prenom_client; ?></td><td style="font-size: 9px;"><?= $item->tamponcod; ?> <?= htmlspecialchars(ticket_emis_texte(isset($item) ? $item : null, $dtoday, isset($conex) ? $conex : null), ENT_QUOTES, 'UTF-8'); ?></td>
                                 </tr>
-                                <tr><td align=left style="font-size: 17px;"><?= $item->nom_ligne; ?></td><td colspan="3" align=left style="font-size: 17px;">CODE:<?= $item->code_ticket; ?></td><td style="font-size: 17px;" align=left>SIEGE:<?= str_pad($item->num_siege_categorie, 2, "0", STR_PAD_LEFT);?></td>
+                                <tr><td align=left style="font-size: 17px;"><?= $ligne_aff; ?></td><td colspan="3" align=left style="font-size: 17px;">CODE:<?= $item->code_ticket; ?></td><td style="font-size: 17px;" align=left>SIEGE:<?= str_pad($item->num_siege_categorie, 2, "0", STR_PAD_LEFT);?></td>
                                 </tr>
-                                <tr><td align=left><?= $sg_label; ?></td><td align=left colspan="3" style="font-size: 17px;">AXE:<?= $item->nom_ligne; ?></td><td align=left style="font-size: 15px;">QUARTIER:<?= $item->quart;?></td>
+                                <tr><td align=left><?= $sg_label; ?></td><td align=left colspan="3" style="font-size: 17px;">AXE:<?= $ligne_aff; ?></td><td align=left style="font-size: 15px;">QUARTIER:<?= $item->quart;?></td>
                                 </tr>
                                 <tr><td align=left style="font-size: 15px;"><?= $day; ?> <?= $heures;?> <?= str_pad($item->num_siege_categorie, 2, "0", STR_PAD_LEFT); ?></td><td colspan="3" align=left style="font-size: 15px;"><?= $sg_label; ?>:<?= $day;?></td><td style="font-size: 17px;">HEURE:<?= $heures;?></td>
                                 </tr>

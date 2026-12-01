@@ -500,9 +500,13 @@
                 return false;
             }
             $this->ensure_historique_table();
-            $agent = (isset($this->session) && $this->session->userdata('agent'))
-                ? $this->session->agent
+            $CI =& get_instance();
+            $agent = (isset($CI->session) && $CI->session->userdata('agent'))
+                ? $CI->session->userdata('agent')
                 : null;
+            if (is_array($agent)) {
+                $agent = (object) $agent;
+            }
             $user_id = ($agent && !empty($agent->cpuser_id)) ? (int) $agent->cpuser_id : null;
             $roleattribut = ($agent && !empty($agent->roleattribut)) ? (int) $agent->roleattribut : null;
             $username = ($agent && !empty($agent->username)) ? trim((string) $agent->username) : null;
@@ -511,6 +515,29 @@
                 $fn = !empty($agent->first_name) ? trim((string) $agent->first_name) : '';
                 $ln = !empty($agent->last_name) ? trim((string) $agent->last_name) : '';
                 $nom = trim($fn . ' ' . $ln);
+            }
+            if (($username === null || $nom === '') && $roleattribut !== null) {
+                $uRow = $this->db->query(
+                    "SELECT cu.cpuser_id, cu.username, u.first_name, u.last_name
+                     FROM attributions_role ar
+                     JOIN user_login ul ON ul.uid_login = ar.idgestcompte
+                     JOIN compte_user cu ON cu.cpuser_id = ul.uid_usercpte
+                     JOIN utilisateurs u ON u.uid = cu.userlog_id
+                     WHERE ar.roleattribut = ?
+                     LIMIT 1",
+                    array($roleattribut)
+                )->row();
+                if ($uRow) {
+                    if ($user_id === null && !empty($uRow->cpuser_id)) {
+                        $user_id = (int) $uRow->cpuser_id;
+                    }
+                    if ($username === null && !empty($uRow->username)) {
+                        $username = trim((string) $uRow->username);
+                    }
+                    if ($nom === '') {
+                        $nom = trim(trim((string) $uRow->first_name) . ' ' . trim((string) $uRow->last_name));
+                    }
+                }
             }
             if ($nom === '' && $username !== null) {
                 $nom = $username;

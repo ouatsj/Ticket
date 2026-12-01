@@ -267,18 +267,9 @@
                 return;
             }
             $id = (int) $idpo;
-            $ligne = $this->db->query(
-                'SELECT id_depot, idcaisse_depot FROM depot WHERE id_depot = ? LIMIT 1',
-                array($id)
-            )->row();
-            $idcaisse = ($ligne && isset($ligne->idcaisse_depot)) ? (int) $ligne->idcaisse_depot : 0;
             $retour = saisie_url_retour();
-            if (!$ligne || !saisie_peut_supprimer($idcaisse)) {
-                $this->session->set_flashdata('error', 'Ce dépôt ne peut pas être supprimé.');
-            } else {
-                $this->db->query('DELETE FROM depot WHERE id_depot = ? LIMIT 1', array($id));
-                $this->session->set_flashdata('success', 'Le dépôt a été supprimé définitivement.');
-            }
+            $res = corbeille_supprimer_operation('depot', $id);
+            $this->session->set_flashdata($res['ok'] ? 'success' : 'error', $res['message']);
             if ($retour !== '') {
                 redirect($retour . (function_exists('caissier_escale_query_suffix') ? caissier_escale_query_suffix() : ''));
                 return;
