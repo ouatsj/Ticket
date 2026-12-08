@@ -397,8 +397,13 @@
         public function typinternegenre1($cid, $pk)
         {
                 $pk = trim((string) $pk);
+                if ($pk === '') {
+                    return array();
+                }
+                // DISTINCT + TRIM : tolère « Facture » / « Facture » (espace final en base).
                 return $this->db->query(
-                "SELECT gr.genre_depens, d.type_depense FROM depense d
+                "SELECT DISTINCT TRIM(gr.genre_depens) AS genre_depens
+                FROM depense d
                 JOIN genre_depense gr ON d.id_genre_depense = gr.depenseid
                 JOIN caisse cs ON d.idcaisse_depens = cs.id_caiss
                 JOIN gare_exp ex ON cs.gexp_caiss = ex.code_gaexp
@@ -406,12 +411,15 @@
                 JOIN entreprise e ON c.id_entrep = e.id_entreprise
                 WHERE e.ekey = '".$this->db->escape_str($cid)."'
                 AND TRIM(d.type_depense) = '".$this->db->escape_str($pk)."'
-                GROUP BY gr.genre_depens")->result();
+                AND TRIM(IFNULL(gr.genre_depens, '')) <> ''
+                ORDER BY genre_depens ASC")->result();
 
         }
         
         public function typinternenom($cid, $idca, $grd, $pk, $sousgare = null, $escale_ops = null)
         {
+                $grd = trim((string) $grd);
+                $pk = trim((string) $pk);
                 $filtre_lieu = $this->_filtre_lieu_depense($sousgare, $escale_ops);
                 return $this->db->query(
                 "SELECT d.nom_perso, d.type_depense FROM depense d
@@ -422,8 +430,8 @@
                 JOIN entreprise e ON c.id_entrep = e.id_entreprise
                 WHERE e.ekey = '".$this->db->escape_str($cid)."'
                 AND cs.id_caiss = '".$this->db->escape_str($idca)."'
-                AND d.type_depense = '".$this->db->escape_str($grd)."'
-                AND gr.genre_depens = '".$this->db->escape_str($pk)."'
+                AND TRIM(d.type_depense) = '".$this->db->escape_str($grd)."'
+                AND TRIM(gr.genre_depens) = '".$this->db->escape_str($pk)."'
                 {$filtre_lieu}
                 GROUP BY d.nom_perso
                 ORDER BY d.nom_perso ASC")->result();

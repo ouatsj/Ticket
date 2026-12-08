@@ -2400,25 +2400,58 @@
             $comp_sql = ($cmp === '')
                 ? ''
                 : ("AND r.compkey_recet = '" . $this->db->escape_str($cmp) . "'");
+            // Escale : recettes écrites dans la sous-caisse (ex. DISSIN id=13),
+            // alors que l'URL porte encore l'id de la caisse mère (BOB1).
+            $caisseId = (int) $cais;
+            $sousId = 0;
+            if (function_exists('sous_caisse_cle_page') && sous_caisse_cle_page() !== ''
+                && function_exists('sous_caisse_assurer') && $caisseId > 0
+            ) {
+                $sousId = (int) sous_caisse_assurer($caisseId);
+                if ($sousId > 0) {
+                    $caisseId = $sousId;
+                }
+            }
+            $caisse_sql = ($caisseId > 0)
+                ? ('AND r.idcaisse = ' . $caisseId)
+                : ("AND r.idcaisse = '" . $this->db->escape_str($cais) . "'");
+
             // Opérateur optionnel : sans choix → toute la période (compagnie + dates).
             $qui = '';
-            if ($conect !== '' && (int) $conect > 0) {
+            $cible = (int) $conect;
+            if ($conect !== '' && $cible > 0) {
                 $qui = "AND (r.idopera = '" . $this->db->escape_str($conect) . "' OR r.operavalidchef = '" . $this->db->escape_str($conect) . "')";
             }
             $ops = function_exists('caissier_escale_ops_from_request') ? caissier_escale_ops_from_request() : null;
             if ($ops) {
-                $cible = (int) $conect;
-                $ids = array();
-                foreach ($ops as $id) {
-                    $id = (int) $id;
-                    if ($id > 0) {
-                        $ids[$id] = $id;
+                if ($cible > 0) {
+                    // Opérateur choisi explicitement (y compris un ancien vendeur désactivé de l'escale).
+                    $qui = function_exists('recette_role_ops_ou_nom_sql')
+                        ? recette_role_ops_ou_nom_sql(array('r.idopera'), 'r.nom', array($cible))
+                        : ("AND (r.idopera = '" . $this->db->escape_str($conect) . "' OR r.operavalidchef = '" . $this->db->escape_str($conect) . "')");
+                } elseif ($sousId > 0) {
+                    // Sous-caisse escale dédiée : r.idcaisse = $sousId borne déjà l'escale
+                    // (inclut donc les anciens vendeurs désactivés comme HEBIE Alassane).
+                    $qui = '';
+                } else {
+                    $lieu = function_exists('escale_ligne_lieu_sql')
+                        ? escale_ligne_lieu_sql('r.nom', 'r.idopera', 'r.commentaire_recet')
+                        : '';
+                    if ($lieu !== '') {
+                        $qui = $lieu;
+                    } else {
+                        $ids = array();
+                        foreach ($ops as $id) {
+                            $id = (int) $id;
+                            if ($id > 0) {
+                                $ids[$id] = $id;
+                            }
+                        }
+                        $qui = function_exists('recette_role_ops_ou_nom_sql')
+                            ? recette_role_ops_ou_nom_sql(array('r.idopera'), 'r.nom', array_values($ids))
+                            : 'AND 1=0';
                     }
                 }
-                $scope = ($cible > 0 && isset($ids[$cible])) ? array($cible) : array_values($ids);
-                $qui = function_exists('recette_role_ops_ou_nom_sql')
-                    ? recette_role_ops_ou_nom_sql(array('r.idopera'), 'r.nom', $scope)
-                    : 'AND 1=0';
             }
 
             $typ = trim((string) (($typ === FALSE || $typ === null) ? '' : $typ));
@@ -2445,7 +2478,7 @@
                     WHERE e.ekey = '" . $this->db->escape_str($cid) . "'
                     {$comp_sql}
                     " . sous_caisse_filtre_gare_sql('cs', $g) . "
-                    AND r.idcaisse = '" . $this->db->escape_str($cais) . "'
+                    {$caisse_sql}
                     {$qui}
                     AND r.type_recet <> 'Courrier'
                     AND r.ferme_caisrecet = 0

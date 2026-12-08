@@ -13,18 +13,6 @@
     $gexp_btn = !empty($caisseident->gexp_caiss) ? $caisseident->gexp_caiss : (!empty($bus_stop->idengare) ? $bus_stop->idengare : 0);
     $escale_hidden = '';
     if ($depuis_escale) {
-        $ids_escale = array();
-        foreach (explode(',', $escale_ops) as $id_escale) {
-            $id_escale = (int) $id_escale;
-            if ($id_escale > 0) {
-                $ids_escale[$id_escale] = $id_escale;
-            }
-        }
-        if ($ids_escale && !empty($operateurs) && is_array($operateurs)) {
-            $operateurs = array_values(array_filter($operateurs, function ($opr) use ($ids_escale) {
-                return isset($ids_escale[(int) $opr->roleattribut]);
-            }));
-        }
         $escale_hidden = '<input type="hidden" name="escale" value="' . htmlspecialchars($escale_nom, ENT_QUOTES, 'UTF-8') . '">'
             . '<input type="hidden" name="escale_ops" value="' . htmlspecialchars($escale_ops, ENT_QUOTES, 'UTF-8') . '">';
         if ($vue_escale === '4' || $vue_escale === '18') {

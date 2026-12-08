@@ -67,9 +67,14 @@ document.addEventListener('DOMContentLoaded', function () {
             var http = window.XMLHttpRequest
                 ? new XMLHttpRequest()
                 : new ActiveXObject('Microsoft.XMLHTTP');
+            // Query string pour les types avec espace (ex. Facture) ou accents.
+            var sep = endpoint.indexOf('?') >= 0 ? '&' : '?';
+            var url = endpoint.indexOf('listegenre') >= 0
+                ? (endpoint.replace(/\/?$/, '') + sep + 'ty=' + encodeURIComponent(typ))
+                : (endpoint + encodeURIComponent(typ));
             http.open(
                 'GET',
-                window.location.origin + root + endpoint + encodeURIComponent(typ),
+                window.location.origin + root + url,
                 true
             );
             http.setRequestHeader('X-Requested-With', 'XMLHttpRequest');

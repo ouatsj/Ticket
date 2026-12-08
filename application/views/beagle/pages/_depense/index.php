@@ -538,8 +538,9 @@
                 <select class="form-control form-control-sm" name="type" id="dtype">
                     <option value="">choississez type</option>
                         <? foreach ($typedocuments as $doc): ?>
-                            <option value="<?= $doc->typedocument; ?>">
-                                <?= $doc->typedocument; ?></option>
+                            <?php $type_doc = trim((string) $doc->typedocument); if ($type_doc === '') { continue; } ?>
+                            <option value="<?= htmlspecialchars($type_doc, ENT_QUOTES, 'UTF-8'); ?>">
+                                <?= htmlspecialchars($type_doc, ENT_QUOTES, 'UTF-8'); ?></option>
                         <? endforeach; ?>
                 </select>
             </div>

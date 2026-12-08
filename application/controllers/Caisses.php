@@ -176,6 +176,32 @@
         }
 
         /**
+         * Opérateurs du tri recettes : vendeurs escale (rôle 17) sur une page escale,
+         * sinon caissiers / adjoints de la gare (rôles 4/5).
+         *
+         * @param string $ekey
+         * @param string $cdg
+         * @return object[]
+         */
+        protected function _operateurs_tri_recette($ekey, $cdg)
+        {
+            $escale = str_replace('|', '~', trim((string) $this->input->get('escale')));
+            $ops = $this->_escale_ops_ids();
+            $nom = trim((string) $this->input->get('escale_nom'));
+            if ($nom === '' && $escale !== '' && strpos($escale, 'escale~') !== 0) {
+                $nom = $escale;
+            }
+            if ($escale !== '' || $ops || $nom !== '') {
+                $vendeurs = $this->m_compte_user->vendeurs_par_nom_escale($ekey, $nom, $escale, $ops);
+                if (!empty($vendeurs)) {
+                    return $vendeurs;
+                }
+            }
+
+            return $this->m_compte_user->getusercompte($ekey, $cdg);
+        }
+
+        /**
          * File caissier principal ou adjoint pour les pages ouvertes depuis l'escale.
          * L'admin et le superviseur suivent ?escale_vue= (aperçu du profil).
          *
@@ -489,7 +515,7 @@
                         $this->property['sommerecettes'] = $this->m_recette->getmontant($this->company->ekey, $cid, $cdg);
                         $this->property['totalrecettes'] = $this->m_recette->getmontant1($this->company->ekey, $cid, $cdg, $idsg, $cpr);
                     }
-                        $this->property['operateurs'] = $this->m_compte_user->getusercompte($this->company->ekey, $cdg);
+                        $this->property['operateurs'] = $this->_operateurs_tri_recette($this->company->ekey, $cdg);
                         $this->property['typedocuments'] = $ref['typedocuments'];
                         
                         $this->property['genrespersonnels'] = $ref['genrespersonnels'];

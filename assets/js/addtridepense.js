@@ -11,18 +11,43 @@ document.addEventListener('DOMContentLoaded', () => {
         var gnom = document.querySelector('#gnom');
         var root = (typeof APP_ROOT !== 'undefined') ? APP_ROOT : '';
 
+        function resetSelect(select, placeholder) {
+            if (!select) {
+                return;
+            }
+            select.options.length = 0;
+            var keep = document.createElement('option');
+            keep.value = '';
+            keep.textContent = placeholder || '';
+            select.appendChild(keep);
+            select.selectedIndex = 0;
+        }
+
+        function parseList(raw) {
+            try {
+                var text = (raw || '').trim();
+                if (!text || (text.charAt(0) !== '[' && text.charAt(0) !== '{')) {
+                    return [];
+                }
+                var data = JSON.parse(text);
+                if (Array.isArray(data)) {
+                    return data;
+                }
+                if (data && typeof data === 'object') {
+                    return Object.keys(data).map(function (k) { return data[k]; });
+                }
+            } catch (err) {
+                return [];
+            }
+            return [];
+        }
+
         if (gpinf !== null) {
             gpinf.onchange = () => {
-                if (typo) {
-                    typo.options.length = 1;
-                    typo.selectedIndex = 0;
-                }
-                if (gnom) {
-                    gnom.options.length = 1;
-                    gnom.selectedIndex = 0;
-                }
+                resetSelect(typo, 'choississez genre');
+                resetSelect(gnom, 'choississez nom');
 
-                var verificationtypinfo = gpinf.options[gpinf.selectedIndex].value;
+                var verificationtypinfo = String(gpinf.options[gpinf.selectedIndex].value || '').trim();
                 if (!verificationtypinfo) {
                     return;
                 }
@@ -31,41 +56,36 @@ document.addEventListener('DOMContentLoaded', () => {
                     ? new XMLHttpRequest()
                     : new ActiveXObject('Microsoft.XMLHTTP');
 
+                // Query string : évite Facture%20 / accents cassés en segment d'URL.
                 httpInfostypinfo.open(
                     'GET',
-                    window.location.origin + root + '/depenses/listegenre/' + encodeURIComponent(verificationtypinfo),
+                    window.location.origin + root + '/depenses/listegenre?ty=' + encodeURIComponent(verificationtypinfo),
                     true
                 );
+                httpInfostypinfo.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+                httpInfostypinfo.setRequestHeader('Accept', 'application/json');
                 httpInfostypinfo.onload = () => {
-                    var resp;
-                    try {
-                        resp = JSON.parse(httpInfostypinfo.responseText);
-                    } catch (err) {
-                        return;
-                    }
-
                     if (!typo) {
                         return;
                     }
-                    typo.options.length = 1;
-
-                    if (!resp) {
-                        return;
-                    }
-
-                    var list = Array.isArray(resp)
-                        ? resp
-                        : Object.keys(resp).map(function (k) { return resp[k]; });
-
+                    resetSelect(typo, 'choississez genre');
+                    var list = parseList(httpInfostypinfo.responseText);
                     for (var i = 0; i < list.length; i++) {
-                        if (!list[i] || list[i].genre_depens == null || list[i].genre_depens === '') {
+                        if (!list[i] || list[i].genre_depens == null) {
+                            continue;
+                        }
+                        var label = String(list[i].genre_depens).trim();
+                        if (!label) {
                             continue;
                         }
                         var opt = document.createElement('option');
-                        opt.value = list[i].genre_depens;
-                        opt.textContent = list[i].genre_depens;
+                        opt.value = label;
+                        opt.textContent = label;
                         typo.appendChild(opt);
                     }
+                };
+                httpInfostypinfo.onerror = function () {
+                    resetSelect(typo, 'choississez genre');
                 };
                 httpInfostypinfo.send();
             };
@@ -73,15 +93,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (typo !== null) {
             typo.onchange = () => {
-                if (gnom) {
-                    gnom.options.length = 1;
-                    gnom.selectedIndex = 0;
-                }
+                resetSelect(gnom, 'choississez nom');
 
                 var idcaissEl = document.querySelector('#idcaiss');
-                var idcaid = idcaissEl ? idcaissEl.value : '';
-                var typedepchoisi = gpinf ? gpinf.options[gpinf.selectedIndex].value : '';
-                var ficationtypinfo = typo.options[typo.selectedIndex].value;
+                var idcaid = idcaissEl ? String(idcaissEl.value || '').trim() : '';
+                var typedepchoisi = gpinf
+                    ? String(gpinf.options[gpinf.selectedIndex].value || '').trim()
+                    : '';
+                var ficationtypinfo = String(typo.options[typo.selectedIndex].value || '').trim();
 
                 if (!idcaid || !typedepchoisi || !ficationtypinfo) {
                     return;
@@ -94,52 +113,46 @@ document.addEventListener('DOMContentLoaded', () => {
                 var form = document.querySelector('#dpForm');
                 var sgEl = form ? form.querySelector('[name="sousgareconnect"]') : null;
                 var opsEl = form ? form.querySelector('[name="escale_ops"]') : null;
-                var lieu = '';
+                var qs = [
+                    'ica=' + encodeURIComponent(idcaid),
+                    'type=' + encodeURIComponent(typedepchoisi),
+                    'genre=' + encodeURIComponent(ficationtypinfo)
+                ];
                 if (opsEl && opsEl.value) {
-                    lieu = '?escale_ops=' + encodeURIComponent(opsEl.value);
+                    qs.push('escale_ops=' + encodeURIComponent(opsEl.value));
                 } else if (sgEl && sgEl.value) {
-                    lieu = '?sousgare=' + encodeURIComponent(sgEl.value);
+                    qs.push('sousgare=' + encodeURIComponent(sgEl.value));
                 }
 
                 Infostypinfo.open(
                     'GET',
-                    window.location.origin + root + '/depenses/listenom/'
-                        + encodeURIComponent(idcaid) + '/'
-                        + encodeURIComponent(typedepchoisi) + '/'
-                        + encodeURIComponent(ficationtypinfo)
-                        + lieu,
+                    window.location.origin + root + '/depenses/listenom?' + qs.join('&'),
                     true
                 );
+                Infostypinfo.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+                Infostypinfo.setRequestHeader('Accept', 'application/json');
                 Infostypinfo.onload = () => {
-                    var respe;
-                    try {
-                        respe = JSON.parse(Infostypinfo.responseText);
-                    } catch (err) {
-                        return;
-                    }
-
                     if (!gnom) {
                         return;
                     }
-                    gnom.options.length = 1;
-
-                    if (!respe) {
-                        return;
-                    }
-
-                    var list = Array.isArray(respe)
-                        ? respe
-                        : Object.keys(respe).map(function (k) { return respe[k]; });
-
+                    resetSelect(gnom, 'choississez nom');
+                    var list = parseList(Infostypinfo.responseText);
                     for (var i = 0; i < list.length; i++) {
-                        if (!list[i] || list[i].nom_perso == null || list[i].nom_perso === '') {
+                        if (!list[i] || list[i].nom_perso == null) {
+                            continue;
+                        }
+                        var label = String(list[i].nom_perso).trim();
+                        if (!label) {
                             continue;
                         }
                         var opt = document.createElement('option');
-                        opt.value = list[i].nom_perso;
-                        opt.textContent = list[i].nom_perso;
+                        opt.value = label;
+                        opt.textContent = label;
                         gnom.appendChild(opt);
                     }
+                };
+                Infostypinfo.onerror = function () {
+                    resetSelect(gnom, 'choississez nom');
                 };
                 Infostypinfo.send();
             };

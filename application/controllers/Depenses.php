@@ -710,14 +710,38 @@
         }
 
         //tri depenses
-        public function listegenre($ty)
+        public function listegenre($ty = '')
         {
+            // Préférer ?ty=… : les types avec espace final (ex. « Facture »)
+            // cassent ou fragilisent le segment d'URL /listegenre/Facture%20.
+            $ty = trim((string) $this->input->get_post('ty'));
+            if ($ty === '') {
+                $ty = trim((string) $this->uri->segment(3));
+            }
+            if ($ty === '' && func_num_args() >= 1) {
+                $ty = trim((string) func_get_arg(0));
+            }
             $ptype = $this->m_depense->typinternegenre1($this->session->company->ekey, $ty);
+            if (!is_array($ptype)) {
+                $ptype = array();
+            }
             return $this->load->view('beagle/pages/_programme/json', array('json' => $ptype));
         }
 
-        public function listenom($ica, $grd, $nom)
+        public function listenom($ica = '', $grd = '', $nom = '')
         {
+            $ica = trim((string) $this->input->get_post('ica'));
+            if ($ica === '') {
+                $ica = trim((string) $this->uri->segment(3));
+            }
+            $grd = trim((string) $this->input->get_post('type'));
+            if ($grd === '') {
+                $grd = trim((string) $this->uri->segment(4));
+            }
+            $nom = trim((string) $this->input->get_post('genre'));
+            if ($nom === '') {
+                $nom = trim((string) $this->uri->segment(5));
+            }
             $pnom = $this->m_depense->typinternenom(
                 $this->session->company->ekey,
                 $ica,
@@ -726,6 +750,9 @@
                 $this->input->get('sousgare'),
                 $this->input->get('escale_ops')
             );
+            if (!is_array($pnom)) {
+                $pnom = array();
+            }
             return $this->load->view('beagle/pages/_programme/json', array('json' => $pnom));
         }
 
