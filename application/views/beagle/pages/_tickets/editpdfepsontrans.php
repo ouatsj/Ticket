@@ -37,35 +37,28 @@ if (!is_object($item) || empty($item->tamponcod) || !is_object($itemtrans) || em
                           
                           
                           $ressougare = $this->m_gare_depart->getgar($this->entreprise->id_entreprise, $item->code_gaexp, $item->departclient_idgare, $item->ident_ligne, $item->id_ligneheure);
-
-                          if($ressougare->possitiongare === 'Maintenant'){
-
+                          if (!is_object($ressougare) || !isset($ressougare->possitiongare)) {
+                              $heures = isset($item->heure) ? $item->heure : '';
+                          } elseif ($ressougare->possitiongare === 'Maintenant') {
                                 $g = explode(":", $item->heure);
-                                $gt = (($g[0] * 60) + $g[1] + $ressougare->minutetemps); 
-                                $heur = ($gt / 60); 
+                                $gt = (($g[0] * 60) + $g[1] + $ressougare->minutetemps);
+                                $heur = ($gt / 60);
                                 $secondes = round($gt % 60);
                                 $heures = sprintf("%02d:%02d", $heur, $secondes);
-                                //$heures = $heur.':'.$secondes;
-                          }
-
-                          if($ressougare->possitiongare === 'Avant'){
+                          } elseif ($ressougare->possitiongare === 'Avant') {
                                 $g = explode(":", $item->heure);
-                                $gt = (($g[0] * 60) + $g[1] - $ressougare->minutetemps); 
-                                $heur = ($gt / 60); 
+                                $gt = (($g[0] * 60) + $g[1] - $ressougare->minutetemps);
+                                $heur = ($gt / 60);
                                 $secondes = round($gt % 60);
-                                      
-                                //$heures = $heur.':'.$secondes;
                                 $heures = sprintf("%02d:%02d", $heur, $secondes);
-                          }
-
-                          if($ressougare->possitiongare === 'Apres'){
+                          } elseif ($ressougare->possitiongare === 'Apres') {
                                 $g = explode(":", $item->heure);
-                                $gt = (($g[0] * 60) + $g[1] + $ressougare->minutetemps); 
-                                $heur = ($gt / 60); 
+                                $gt = (($g[0] * 60) + $g[1] + $ressougare->minutetemps);
+                                $heur = ($gt / 60);
                                 $secondes = round($gt % 60);
-                                $heures = sprintf("%02d:%02d", $heur, $secondes);      
-                                //$heures = $heur.':'.$secondes;
-
+                                $heures = sprintf("%02d:%02d", $heur, $secondes);
+                          } else {
+                              $heures = isset($item->heure) ? $item->heure : '';
                           }
 
                           $tim = date('H', time('H'));

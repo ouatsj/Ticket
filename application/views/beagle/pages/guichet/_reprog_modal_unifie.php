@@ -286,8 +286,8 @@ $allow_prix_diff_unifie = true;
             <button class="btn btn-secondary modal-close" type="reset" id="reseunifie">
                 <i class="icon icon-left mdi mdi-undo"></i>&nbsp;ANNULER&nbsp;
             </button>
-            <input class="btn btn-success md-trigger" type="submit" name="ordinairetransit" value="ORDINAIRE" disabled="">
-            <input class="btn btn-success md-trigger" type="submit" name="epsontransit" value="EPSON">
+            <input class="btn btn-success" type="submit" name="ordinairetransit" value="ORDINAIRE" disabled="">
+            <input class="btn btn-success" type="submit" name="epsontransit" value="EPSON" id="reprog_submit_epson">
         </div>
         <?= form_close(); ?>
     </div>

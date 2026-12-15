@@ -274,22 +274,254 @@
             $ddbt = $this->input->post('debutdate');
             $dfin = $this->input->post('findate');
             $bus_stop = $this->m_sousgare->sget($this->company->ekey, $gd, $sg);
-                    $this->property['bus_stop'] = $bus_stop;
+            $this->property['bus_stop'] = $bus_stop;
 
-                //$conex = $this->m_compte_user->usget($uid, $gd);
             $conex = $this->_roleattribut_guard_bind($uid, $this->company->ekey, $gd);
-                $this->property['conex'] = $conex;
-            if ($this->session->agent->userole === '1' OR $this->session->agent->userole === '2'){
-
-                $this->property['historiquesrepro'] = $this->m_passager->trireparchad($this->company->ekey, $ddbt, $dfin);
+            $this->property['conex'] = $conex;
+            if ($this->session->agent->userole === '1' OR $this->session->agent->userole === '2') {
+                $rows = $this->m_passager->trireparchad($this->company->ekey, $ddbt, $dfin);
+            } else {
+                $rows = $this->m_passager->trirep($this->company->ekey, $ddbt, $dfin, $gd);
             }
-            else
-            {
-
-                $this->property['historiquesrepro'] = $this->m_passager->trirep($this->company->ekey, $ddbt, $dfin, $gd);
+            if (!is_array($rows)) {
+                $rows = array();
             }
-                return $this->layout->view('_historique/tri_reppassager', $this->property);
-         
+            $split = $this->_reprog_etat_split_direct_multi($rows);
+            $split['direct'] = $this->_reprog_etat_annotate_repo_state($split['direct']);
+            $split['multi'] = $this->_reprog_etat_annotate_repo_state($split['multi']);
+            $this->property['historiquesrepro'] = array_merge($split['direct'], $split['multi']);
+            $this->property['historiquesrepro_direct'] = $split['direct'];
+            $this->property['historiquesrepro_multi'] = $split['multi'];
+            $this->property['tri_debut'] = $ddbt;
+            $this->property['tri_fin'] = $dfin;
+            return $this->layout->view('_historique/tri_reppassager', $this->property);
+        }
+
+        /**
+         * Sépare les reports directs / multi-jambes (tamponcodtr TR… ou code_report …S1..S4).
+         */
+        protected function _reprog_etat_is_multi_row($row, array $trCounts)
+        {
+            if (!is_object($row)) {
+                return false;
+            }
+            $tr = isset($row->tamponcodtr) ? trim((string) $row->tamponcodtr) : '';
+            if ($tr !== '' && preg_match('/^\d{6}TR/', $tr)) {
+                return true;
+            }
+            $crep = isset($row->code_report) ? (string) $row->code_report : '';
+            if ($crep !== '' && preg_match('/S[1-4]$/', $crep)) {
+                return true;
+            }
+            if ($tr !== '' && isset($trCounts[$tr]) && (int) $trCounts[$tr] >= 2) {
+                return true;
+            }
+            return false;
+        }
+
+        protected function _reprog_etat_split_direct_multi(array $rows)
+        {
+            $trCounts = array();
+            foreach ($rows as $row) {
+                $tr = isset($row->tamponcodtr) ? trim((string) $row->tamponcodtr) : '';
+                if ($tr === '') {
+                    continue;
+                }
+                if (!isset($trCounts[$tr])) {
+                    $trCounts[$tr] = 0;
+                }
+                $trCounts[$tr]++;
+            }
+            $direct = array();
+            $multi = array();
+            foreach ($rows as $row) {
+                $isMulti = $this->_reprog_etat_is_multi_row($row, $trCounts);
+                $row->est_multi_reprog = $isMulti ? 1 : 0;
+                if ($isMulti) {
+                    $multi[] = $row;
+                } else {
+                    $direct[] = $row;
+                }
+            }
+            return array('direct' => $direct, 'multi' => $multi);
+        }
+
+        /**
+         * État reposition report : none | pending (en file TICKET) | done (déjà imprimé 1×).
+         */
+        protected function _reprog_etat_annotate_repo_state(array $rows)
+        {
+            if (empty($rows)) {
+                return $rows;
+            }
+            $codes = array();
+            foreach ($rows as $row) {
+                if (!empty($row->code_passager)) {
+                    $codes[(string) $row->code_passager] = true;
+                }
+            }
+            $repoMap = array();
+            if (!empty($codes)) {
+                $in = array();
+                foreach (array_keys($codes) as $c) {
+                    $in[] = $this->db->escape($c);
+                }
+                $ords = $this->db->query(
+                    "SELECT o.codepassagers, p.reimprime
+                     FROM ordres o
+                     JOIN passager p ON p.code_passager = o.codepassagers
+                     WHERE o.pourordre = 'reposition_report'
+                     AND o.codepassagers IN (" . implode(',', $in) . ")"
+                )->result();
+                foreach ($ords as $o) {
+                    $k = (string) $o->codepassagers;
+                    $repoMap[$k] = ((int) $o->reimprime === 0) ? 'pending' : 'done';
+                }
+            }
+            foreach ($rows as $row) {
+                $k = isset($row->code_passager) ? (string) $row->code_passager : '';
+                $row->repo_state = isset($repoMap[$k]) ? $repoMap[$k] : 'none';
+            }
+            return $rows;
+        }
+
+        /**
+         * Repositionne un report (ou toutes les jambes TR) pour 1 réimpression via TICKET guichet.
+         * GET Historique_Passagers/repositionner_report/{ekey}/{code_passager}/{gare}/{cpus}/{sousgare}
+         */
+        public function repositionner_report($ckey, $code_passager, $g, $cpus, $idsg)
+        {
+            $this->company = $this->m_entreprises->get_key($ckey);
+            $conex = $this->_roleattribut_guard_bind($cpus, $this->company->ekey, $g);
+            $role = isset($this->session->agent->userole) ? (string) $this->session->agent->userole : '';
+            // Guichetiers / chefs sous-gare ayant accès à l’état reprogrammation.
+            if (!in_array($role, array('1', '2', '4', '5', '6', '8', '15', '18'), true)) {
+                $this->session->set_flashdata('sale_error', 'Droits insuffisants pour repositionner une impression.');
+                $this->_reprog_etat_redirect_back($ckey, $cpus, $g, $idsg);
+                return;
+            }
+            $op = isset($conex->roleattribut) ? (int) $conex->roleattribut : (int) $cpus;
+            $code_passager = rawurldecode(trim((string) $code_passager));
+            if ($code_passager === '') {
+                $this->session->set_flashdata('sale_error', 'Ticket introuvable.');
+                $this->_reprog_etat_redirect_back($ckey, $cpus, $g, $idsg);
+                return;
+            }
+
+            $pas = $this->db->query(
+                "SELECT p.code_passager, p.code_ticket, p.reimprime, p.actif_pas, p.statut_code,
+                        ctp.tamponcodtr
+                 FROM passager p
+                 JOIN tamponcode ctp ON ctp.tamponcod = p.code_passager
+                 WHERE p.code_passager = ?
+                 LIMIT 1",
+                array($code_passager)
+            )->row();
+            if (!$pas) {
+                $this->session->set_flashdata('sale_error', 'Ticket introuvable.');
+                $this->_reprog_etat_redirect_back($ckey, $cpus, $g, $idsg);
+                return;
+            }
+
+            $codes = array($code_passager);
+            $tr = isset($pas->tamponcodtr) ? trim((string) $pas->tamponcodtr) : '';
+            if ($tr !== '' && preg_match('/^\d{6}TR/', $tr)) {
+                $sibs = $this->db->query(
+                    "SELECT p.code_passager
+                     FROM tamponcode ctp
+                     JOIN passager p ON p.code_passager = ctp.tamponcod
+                     WHERE ctp.tamponcodtr = ?
+                     AND p.actif_pas = 0
+                     AND p.statut_code = 'vendu'",
+                    array($tr)
+                )->result();
+                $codes = array();
+                foreach ($sibs as $s) {
+                    $codes[] = (string) $s->code_passager;
+                }
+                if (empty($codes)) {
+                    $codes = array($code_passager);
+                }
+            }
+
+            // Une seule fois : ordre reposition_report déjà consommé (réimprimé).
+            $inList = array();
+            foreach ($codes as $c) {
+                $inList[] = $this->db->escape($c);
+            }
+            $already = $this->db->query(
+                "SELECT o.codepassagers, p.reimprime
+                 FROM ordres o
+                 JOIN passager p ON p.code_passager = o.codepassagers
+                 WHERE o.codepassagers IN (" . implode(',', $inList) . ")
+                 AND o.pourordre = 'reposition_report'
+                 LIMIT 20"
+            )->result();
+            $anyPending = false;
+            $anyDone = false;
+            foreach ($already as $a) {
+                if ((int) $a->reimprime === 0) {
+                    $anyPending = true;
+                } else {
+                    $anyDone = true;
+                }
+            }
+            if ($anyDone && !$anyPending) {
+                $this->session->set_flashdata(
+                    'sale_error',
+                    'Réimpression déjà utilisée une fois pour ce report. Nouvelle reposition interdite.'
+                );
+                $this->_reprog_etat_redirect_back($ckey, $cpus, $g, $idsg);
+                return;
+            }
+            if ($anyPending) {
+                $this->session->set_flashdata(
+                    'sale_success',
+                    'Ce report est déjà en file TICKET. Ouvrez le bouton TICKET du guichet pour imprimer.'
+                );
+                $this->_reprog_etat_redirect_back($ckey, $cpus, $g, $idsg);
+                return;
+            }
+
+            if (!isset($this->m_ordres)) {
+                $this->load->model('Ordres_model', 'm_ordres');
+            }
+            $okN = 0;
+            $err = '';
+            foreach ($codes as $c) {
+                $out = $this->m_ordres->ensure_reposition($c, $op, $idsg, 'reposition_report');
+                if (!empty($out['ok'])) {
+                    $okN++;
+                } elseif ($err === '' && !empty($out['error'])) {
+                    $err = (string) $out['error'];
+                }
+            }
+            if ($okN <= 0) {
+                $map = array(
+                    'params_manquants' => 'Paramètres manquants (sous-gare ticket introuvable).',
+                    'passager_introuvable' => 'Ticket introuvable.',
+                    'ticket_non_vendu' => 'Ticket non vendu ou inactif.',
+                    'maj_passager_echouee' => 'Mise à jour passager échouée (reimprime / sous-gare).',
+                );
+                $msg = ($err !== '' && isset($map[$err])) ? $map[$err] : 'Impossible de repositionner ce report.';
+                $this->session->set_flashdata('sale_error', $msg);
+            } else {
+                $this->session->set_flashdata(
+                    'sale_success',
+                    'Report repositionné (' . $okN . ' ticket(s)) : ouvrez TICKET au guichet pour une impression unique.'
+                );
+            }
+            $this->_reprog_etat_redirect_back($ckey, $cpus, $g, $idsg);
+        }
+
+        protected function _reprog_etat_redirect_back($ckey, $cpus, $g, $idsg)
+        {
+            $ref = $this->input->server('HTTP_REFERER');
+            if ($ref) {
+                redirect($ref);
+                return;
+            }
+            redirect('historique_passagers/' . $ckey . '/' . $cpus . '/' . $g . '/' . $idsg);
         }
 
 

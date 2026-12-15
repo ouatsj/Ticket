@@ -1240,6 +1240,7 @@
 
         /**
          * Refuse une 2ᵉ reprogrammation et renvoie à l’accueil sous-gare.
+         * Comportement inchangé pour le report direct / contrôles gare.
          */
         protected function _reprog_refuse_redirect($gidc, $iduser, $sgid, $message = null)
         {
@@ -1256,6 +1257,160 @@
                 . '/' . $sgid
                 . '/' . mdate('%d/%m/%Y', now('UTC'))
             );
+        }
+
+        /**
+         * Refus multi-jambes uniquement : si le report vient d’être commit
+         * (double-POST / 503), renvoyer vers l’impression de CE report.
+         * Sinon refus classique vers l’accueil — sans toucher au report direct.
+         */
+        protected function _reprog_refuse_or_reprint_multiseg($gidc, $iduser, $sgid, $cdpa_old = null)
+        {
+            if ($cdpa_old === null) {
+                $cdpa_old = $this->input->post('passeridtransit');
+            }
+            if ($this->_reprog_try_redirect_print_multi_recent($gidc, $iduser, $sgid, $cdpa_old)) {
+                return;
+            }
+            $this->_reprog_refuse_redirect($gidc, $iduser, $sgid);
+        }
+
+        /**
+         * Mémorise l’URL d’impression multi juste après commit (anti double-POST).
+         */
+        protected function _reprog_remember_print_url($url, $cdpa_old)
+        {
+            if (!isset($this->session) || !method_exists($this->session, 'set_userdata')) {
+                return;
+            }
+            $this->session->set_userdata('reprog_print_pending', array(
+                'url' => (string) $url,
+                'at' => (int) now('UTC'),
+                'old' => trim((string) $cdpa_old),
+                'client' => trim((string) $this->input->post('client_idtransit')),
+            ));
+        }
+
+        /**
+         * Construit l’URL d’impression EPSON multi-jambes.
+         */
+        protected function _reprog_build_print_url_multiseg(array $created, $gidc, $iduser, $sgid)
+        {
+            $tf = isset($created[0]['typetarif']) ? $created[0]['typetarif'] : '1';
+            $base = 'Historique_Passagers/';
+            $tail = '/' . $gidc . '/' . $iduser . '/' . $sgid;
+            $ek = $this->session->company->ekey;
+            $n = count($created);
+            if ($n === 2) {
+                return $base . 'editpdfepsontrans/' . $ek
+                    . '/' . $created[0]['tampon'] . '/' . $tf . '/' . $created[0]['id_ligneheure']
+                    . '/' . $created[1]['tampon'] . '/' . $created[1]['id_ligneheure']
+                    . $tail;
+            }
+            if ($n === 3) {
+                return $base . 'editpdfepsontrans2/' . $ek
+                    . '/' . $created[0]['tampon'] . '/' . $tf . '/' . $created[0]['id_ligneheure']
+                    . '/' . $created[1]['tampon'] . '/' . $created[1]['id_ligneheure']
+                    . '/' . $created[2]['tampon'] . '/' . $created[2]['id_ligneheure']
+                    . $tail;
+            }
+            if ($n >= 4) {
+                return $base . 'editpdfepsontrans3/' . $ek
+                    . '/' . $created[0]['tampon'] . '/' . $tf . '/' . $created[0]['id_ligneheure']
+                    . '/' . $created[1]['tampon'] . '/' . $created[1]['id_ligneheure']
+                    . '/' . $created[2]['tampon'] . '/' . $created[2]['id_ligneheure']
+                    . '/' . $created[3]['tampon'] . '/' . $created[3]['id_ligneheure']
+                    . $tail;
+            }
+            return null;
+        }
+
+        /**
+         * Récupération impression multi : uniquement le report lié au ticket d’origine
+         * (session pending exacte, ou legs TR du même client &lt; 3 min).
+         * @return bool true si redirect effectué
+         */
+        protected function _reprog_try_redirect_print_multi_recent($gidc, $iduser, $sgid, $cdpa_old = '')
+        {
+            $nowTs = (int) now('UTC');
+            $cdpa_old = trim((string) $cdpa_old);
+            $clientId = trim((string) $this->input->post('client_idtransit'));
+            // Fenêtre courte : double-clic / retry immédiat uniquement.
+            $maxAge = 180;
+
+            if (isset($this->session) && method_exists($this->session, 'userdata')) {
+                $pending = $this->session->userdata('reprog_print_pending');
+                if (is_array($pending)
+                    && !empty($pending['url'])
+                    && isset($pending['at'])
+                    && ($nowTs - (int) $pending['at']) <= $maxAge
+                ) {
+                    $pendingOld = isset($pending['old']) ? trim((string) $pending['old']) : '';
+                    // Strict : même ticket d’origine (évite de réimprimer un autre report).
+                    if ($cdpa_old !== '' && $pendingOld !== '' && $pendingOld === $cdpa_old) {
+                        if (method_exists($this->session, 'unset_userdata')) {
+                            $this->session->unset_userdata('reprog_print_pending');
+                        }
+                        if (function_exists('session_release_lock')) {
+                            session_release_lock();
+                        }
+                        redirect($pending['url']);
+                        return true;
+                    }
+                }
+            }
+
+            // Repli DB (ex. 503 après commit) : même agent + même client + multi TR récent.
+            if ($cdpa_old === '' || $clientId === '' || $iduser === null || $iduser === '') {
+                return false;
+            }
+            $usen = '';
+            if (isset($this->session->agent->username)) {
+                $usen = substr((string) $this->session->agent->username, 0, 1);
+            }
+            if ($usen === '') {
+                return false;
+            }
+            $pref = mdate('%y%m%d', now('UTC')) . 'TR' . $usen . $iduser;
+            $trRow = $this->db->query(
+                "SELECT ctp.tamponcodtr
+                 FROM tamponcode ctp
+                 JOIN passager p ON p.code_passager = ctp.tamponcod
+                 WHERE ctp.tamponcodtr LIKE " . $this->db->escape($pref . '%') . "
+                 AND p.idcptuser = " . $this->db->escape($iduser) . "
+                 AND p.id_client_pass = " . $this->db->escape($clientId) . "
+                 AND p.statut_reprog = 'repor'
+                 AND p.actif_pas = 0
+                 AND p.createpas_at >= " . (int) ($nowTs - $maxAge) . "
+                 ORDER BY p.createpas_at DESC
+                 LIMIT 1"
+            )->row();
+            if (!$trRow || empty($trRow->tamponcodtr)) {
+                return false;
+            }
+            $legs = $this->db->query(
+                "SELECT ctp.tamponcod AS tampon, pr.typetarif, lh.id_ligneheure
+                 FROM tamponcode ctp
+                 JOIN passager p ON p.code_passager = ctp.tamponcod
+                 JOIN programme pr ON p.code_pro = pr.code_progr
+                 JOIN ligne_heure lh ON pr.id_heur = lh.id_ligneheure
+                 WHERE ctp.tamponcodtr = " . $this->db->escape($trRow->tamponcodtr) . "
+                 AND p.actif_pas = 0
+                 AND p.id_client_pass = " . $this->db->escape($clientId) . "
+                 ORDER BY p.createpas_at ASC, ctp.tamponcod ASC"
+            )->result_array();
+            if (!is_array($legs) || count($legs) < 2) {
+                return false;
+            }
+            $url = $this->_reprog_build_print_url_multiseg($legs, $gidc, $iduser, $sgid);
+            if ($url === null || $url === '') {
+                return false;
+            }
+            if (function_exists('session_release_lock')) {
+                session_release_lock();
+            }
+            redirect($url);
+            return true;
         }
 
         /**
@@ -1808,7 +1963,7 @@
             // Guichetier autorisé sur correspondances sans égalité de somme.
 
             if ($this->_reprog_deja_effectuee($this->input->post('codeticketsclienttransit'), $cdpa_old, $cdpt_old)) {
-                $this->_reprog_refuse_redirect($gidc, $iduser, $sgid);
+                $this->_reprog_refuse_or_reprint_multiseg($gidc, $iduser, $sgid, $cdpa_old);
                 return;
             }
             $is_tr_ticket = ((string) $this->input->post('reprog_is_transit_ticket') === '1');
@@ -1831,7 +1986,7 @@
                             $cdptX
                         )
                     ) {
-                        $this->_reprog_refuse_redirect($gidc, $iduser, $sgid);
+                        $this->_reprog_refuse_or_reprint_multiseg($gidc, $iduser, $sgid, $cdpa_old);
                         return;
                     }
                 }
@@ -1844,7 +1999,7 @@
             $this->db->trans_begin();
             if (!$this->_reprog_lock_origine_non_reporte($cdpa_old)) {
                 $this->db->trans_rollback();
-                $this->_reprog_refuse_redirect($gidc, $iduser, $sgid);
+                $this->_reprog_refuse_or_reprint_multiseg($gidc, $iduser, $sgid, $cdpa_old);
                 return;
             }
             if (!$this->_reprog_lock_and_check_sieges_libres($pairs)) {
@@ -2007,38 +2162,27 @@
             $this->db->trans_commit();
 
             $this->property['UPDATE_SUCCESS'] = true;
-            $tf = $created[0]['typetarif'];
-            $base = 'Historique_Passagers/';
-            $tail = '/' . $gidc . '/' . $iduser . '/' . $sgid;
-            $ek = $this->session->company->ekey;
-
-            if (count($created) === 2) {
+            $printUrl = $this->_reprog_build_print_url_multiseg($created, $gidc, $iduser, $sgid);
+            if ($printUrl === null || $printUrl === '') {
+                if (isset($this->session) && method_exists($this->session, 'set_flashdata')) {
+                    $this->session->set_flashdata(
+                        'reprog_error',
+                        'Report enregistré mais impression multi impossible (segments manquants).'
+                    );
+                }
                 redirect(
-                    $base . 'editpdfepsontrans/' . $ek
-                    . '/' . $created[0]['tampon'] . '/' . $tf . '/' . $created[0]['id_ligneheure']
-                    . '/' . $created[1]['tampon'] . '/' . $created[1]['id_ligneheure']
-                    . $tail
+                    'gares/' . $this->session->company->ekey
+                    . '/gTc/' . $gidc . '/compte/' . $iduser . '/' . $sgid . '/'
+                    . mdate('%d/%m/%Y', now('UTC'))
                 );
                 return;
             }
-            if (count($created) === 3) {
-                redirect(
-                    $base . 'editpdfepsontrans2/' . $ek
-                    . '/' . $created[0]['tampon'] . '/' . $tf . '/' . $created[0]['id_ligneheure']
-                    . '/' . $created[1]['tampon'] . '/' . $created[1]['id_ligneheure']
-                    . '/' . $created[2]['tampon'] . '/' . $created[2]['id_ligneheure']
-                    . $tail
-                );
-                return;
+            // Double-clic / retry : le 2ᵉ POST pourra retrouver cette URL au lieu de l’accueil.
+            $this->_reprog_remember_print_url($printUrl, $cdpa_old);
+            if (function_exists('session_release_lock')) {
+                session_release_lock();
             }
-            redirect(
-                $base . 'editpdfepsontrans3/' . $ek
-                . '/' . $created[0]['tampon'] . '/' . $tf . '/' . $created[0]['id_ligneheure']
-                . '/' . $created[1]['tampon'] . '/' . $created[1]['id_ligneheure']
-                . '/' . $created[2]['tampon'] . '/' . $created[2]['id_ligneheure']
-                . '/' . $created[3]['tampon'] . '/' . $created[3]['id_ligneheure']
-                . $tail
-            );
+            redirect($printUrl);
         }
 
         /**

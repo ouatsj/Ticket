@@ -10467,6 +10467,8 @@
             $total = 0.0;
             $titre = 'SUIVI BAGAGES';
             $numb = '';
+            $ln = null;
+            $onprogrambordbg = null;
             $agentLabel = ($nam && isset($nam->first_name)) ? trim($nam->first_name . ' ' . $nam->last_name) : '';
 
             if ($cdbord !== '' && $cprgbord !== '') {
@@ -10532,6 +10534,21 @@
                 }
             }
 
+            // Date/heure de départ : même logique que la réimpression (HTML + PDF).
+            $departSource = ($ln !== null) ? $ln : $onprogrambordbg;
+            $departAffiche = $this->_bordereau_depart_affiche($departSource);
+            if ($departAffiche === '') {
+                $dateAff = $dabord;
+                if (preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $dabord, $dm)) {
+                    $dateAff = $dm[3] . '/' . $dm[2] . '/' . $dm[1];
+                }
+                $heureDep = '';
+                if (preg_match('/(\d{2}:\d{2})/', (string) $sub_heurebord1, $hm)) {
+                    $heureDep = $hm[1];
+                }
+                $departAffiche = trim($dateAff . ' ' . $heureDep);
+            }
+
             $qs = http_build_query(array_filter(array(
                 'courschauffeurbg' => $cdbord,
                 'courdeptprograbg' => $cprgbord,
@@ -10574,6 +10591,7 @@
                 'pdf_readable' => true,
                 'signature_agent' => $agentLabel,
                 'signature_convoyeur' => $convoyeurLabel,
+                'depart_affiche' => $departAffiche,
             );
         }
 

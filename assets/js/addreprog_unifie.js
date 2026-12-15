@@ -4731,6 +4731,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         formEl.setAttribute('data-reprog-submit-bound', '1');
         formEl.addEventListener('submit', function (ev) {
+            // Anti double-clic EPSON (multi-jambes) : un 2ᵉ POST annulait souvent
+            // la navigation vers l’impression au profit du refus « déjà reprogrammé ».
+            if (formEl.dataset.reprogSubmitting === '1') {
+                ev.preventDefault();
+                return false;
+            }
             if (window.__reprogState.isTransitTicket && !__reprogAllLegsVerified()) {
                 ev.preventDefault();
                 alert('Ticket transit : vérifiez tous les codes avant de reporter.');
@@ -4745,6 +4751,20 @@ document.addEventListener('DOMContentLoaded', () => {
                     ev.preventDefault();
                     alert(prep.msg || 'Itinéraire incomplet.');
                     return false;
+                }
+                formEl.dataset.reprogSubmitting = '1';
+                // Garder epsontransit dans le POST même si le bouton est désactivé.
+                if (!formEl.querySelector('input[name="epsontransit"][data-reprog-epson-mirror="1"]')) {
+                    var mirror = document.createElement('input');
+                    mirror.type = 'hidden';
+                    mirror.name = 'epsontransit';
+                    mirror.value = 'EPSON';
+                    mirror.setAttribute('data-reprog-epson-mirror', '1');
+                    formEl.appendChild(mirror);
+                }
+                var epsonBtn = __reprogQ('reprog_submit_epson');
+                if (epsonBtn) {
+                    epsonBtn.disabled = true;
                 }
                 return true;
             }
