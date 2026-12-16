@@ -236,7 +236,7 @@
          * @param string|null $sousgare_id ignoré si vide : on garde la sous-gare du ticket
          * @return array{ok:bool,error?:string}
          */
-        public function ensure_reposition($code_passager, $operaid, $sousgare_id = null, $pourordre = 'reposition')
+        public function ensure_reposition($code_passager, $operaid, $sousgare_id = null, $pourordre = 'reposition', $force_sousgare = false)
         {
             $code = rawurldecode(trim((string) $code_passager));
             $op = (int) $operaid;
@@ -258,14 +258,18 @@
             }
 
             $sgAsk = trim((string) $sousgare_id);
-            // Priorité : sous-gare déjà sur le ticket (file réelle) ; sinon cible fournie.
             $sgKeep = isset($pas->departclient_idgare) ? trim((string) $pas->departclient_idgare) : '';
-            $sg = ($sgKeep !== '' && $sgKeep !== '0') ? $sgKeep : $sgAsk;
+            // force_sousgare : reports multi → toutes les jambes dans la SG de facturation.
+            if ($force_sousgare && $sgAsk !== '' && $sgAsk !== '0') {
+                $sg = $sgAsk;
+            } else {
+                // Priorité : sous-gare déjà sur le ticket (file réelle) ; sinon cible fournie.
+                $sg = ($sgKeep !== '' && $sgKeep !== '0') ? $sgKeep : $sgAsk;
+            }
             if ($sg === '' || $sg === '0') {
                 return array('ok' => false, 'error' => 'params_manquants');
             }
 
-            // Ne force plus la sous-gare du chef : uniquement reimprime = 0 (+ conserve departclient).
             $this->db->query(
                 'UPDATE passager SET reimprime = 0, departclient_idgare = ? WHERE code_passager = ?',
                 array($sg, $code)

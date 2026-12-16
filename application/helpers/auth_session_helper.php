@@ -670,6 +670,26 @@ if (!function_exists('auth_session_lieu_courant')) {
             $idsg = (int) $CI->uri->segment(8);
         } elseif ($c === 'caisses' && $mode === 'RdD') {
             $idsg = (int) $CI->uri->segment(9);
+        } elseif ($c === 'historique_passagers' || $c === 'Historique_Passagers') {
+            // view: /historique_passagers/{ekey}/{uid}/{gd}/{sg}
+            // action: /historique_passagers/{action}/{ekey}/{uid}/{gd}/{sg}
+            $seg2 = (string) $CI->uri->segment(2);
+            if ($seg2 !== '' && ctype_digit($seg2)) {
+                $idsg = (int) $CI->uri->segment(5);
+            } else {
+                $idsg = (int) $CI->uri->segment(6);
+            }
+        } elseif ($c === 'confirmation' || $c === 'Confirmation') {
+            // Ex. /confirmation/listeventegratuit/{ekey}/{uid}/{gd}/{sg}
+            $idsg = (int) $CI->uri->segment(6);
+            if ($idsg <= 0) {
+                $idsg = (int) $CI->uri->segment(5);
+            }
+        } elseif ($c === 'reprogrammes' || $c === 'Reprogrammes') {
+            $idsg = (int) $CI->uri->segment(6);
+            if ($idsg <= 0) {
+                $idsg = (int) $CI->uri->segment(5);
+            }
         }
         if ($idsg <= 0) {
             return '';

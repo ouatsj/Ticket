@@ -112,6 +112,13 @@ $this->load->view('_layouts/head', $head_extra);
 	        $banner_role = ($identity && $identity['type_rols'] !== '')
 	            ? htmlspecialchars($identity['type_rols'], ENT_QUOTES, 'UTF-8')
 	            : '';
+	        // Sous-gare : bus_stop de la page (états / consultation) sinon URI gares/gTc.
+	        $banner_lieu = '';
+	        if (isset($bus_stop) && is_object($bus_stop) && !empty($bus_stop->nomsousgare)) {
+	            $banner_lieu = trim((string) $bus_stop->nomsousgare);
+	        } elseif ($identity && !empty($identity['lieu'])) {
+	            $banner_lieu = trim((string) $identity['lieu']);
+	        }
 	        $lout_url = site_url('Login/lout/' . $this->session->session_id . '/' . $this->session->agent->cpuser_id);
 	        /* Rôle 17 / TPE : bandeau compact (sinon trop d'espace vertical). */
 	        if (!empty($layout_minimal)) :
@@ -131,7 +138,7 @@ $this->load->view('_layouts/head', $head_extra);
 	        <span class="text-muted">(<?= $banner_role; ?>)</span>
 	        <?php endif; ?>
 	        <?php if ($identity && $identity['garenom'] !== '') : ?>
-	        <span class="text-muted">— gare <?= htmlspecialchars($identity['garenom'], ENT_QUOTES, 'UTF-8'); ?><?php if (!empty($identity['lieu'])): ?> (<?= htmlspecialchars($identity['lieu'], ENT_QUOTES, 'UTF-8'); ?>)<?php endif; ?></span>
+	        <span class="text-muted">— gare <?= htmlspecialchars($identity['garenom'], ENT_QUOTES, 'UTF-8'); ?><?php if ($banner_lieu !== ''): ?> (<?= htmlspecialchars($banner_lieu, ENT_QUOTES, 'UTF-8'); ?>)<?php endif; ?></span>
 	        <?php endif; ?>
 	        — Ce poste est personnel : déconnectez-vous avant de le quitter.
 	        <a class="btn btn-sm btn-danger ml-2" href="<?= $lout_url; ?>">

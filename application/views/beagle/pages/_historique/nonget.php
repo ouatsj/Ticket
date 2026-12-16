@@ -30,6 +30,7 @@
 
             </div>
             <div class="card-body">
+                <div class="table-responsive noSwipe">
                 <table class="table table-striped table-borderless" id="table1">
                     <thead>
                     <tr>
@@ -83,6 +84,7 @@
                     </tbody>
                     
                 </table>
+                </div>
                 
             </div>
             

@@ -72,7 +72,7 @@
 
                             <td>
                                 <span>Départ:<?= $item->date_progr; ?></span><br>
-                                <span>Heure:<?= $item->heure; ?></span><br>
+                                <span>Heure:<?= htmlspecialchars(ticket_heure_depart_pour_item($item, isset($bus_stop) ? $bus_stop : null), ENT_QUOTES, 'UTF-8'); ?></span><br>
                                 <span>Axe:<?= $item->nom_ligne; ?></span>
                             </td>
 

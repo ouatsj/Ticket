@@ -220,6 +220,23 @@
             )";
         }
 
+        /**
+         * Sous-gare de facturation stricte (idsousgare_vente),
+         * repli départ ticket si ancienne ligne sans idsousgare_vente.
+         */
+        protected function _sql_scope_facturation_sousgare($alias, $sg)
+        {
+            $alias = preg_replace('/[^a-zA-Z0-9_]/', '', (string) $alias);
+            if ($sg === null || $sg === '' || $sg === false) {
+                return '';
+            }
+            $sgEsc = $this->db->escape($sg);
+            return " AND (
+                ({$alias}.idsousgare_vente IS NOT NULL AND {$alias}.idsousgare_vente <> 0 AND {$alias}.idsousgare_vente = {$sgEsc})
+                OR (({$alias}.idsousgare_vente IS NULL OR {$alias}.idsousgare_vente = 0) AND {$alias}.departclient_idgare = {$sgEsc})
+            )";
+        }
+
         /** Filtre tampon du jour (évite scan complet de passager ~2,5 M lignes). */
         private function _tampon_passager_jour_sql()
         {
@@ -2071,9 +2088,9 @@
             return is_array($rows) ? $rows : array();
         }
 
-        public function alldayarch($cid, $datedb, $datef, $gid, $q = '', $limit = null)
+        public function alldayarch($cid, $datedb, $datef, $gid, $q = '', $limit = null, $sg = null)
         {
-            // Guichet : tickets vendus depuis cette gare (lieu de vente agent), toutes sous-gares.
+            // Guichet : tickets facturés dans la sous-gare de session (idsousgare_vente).
             $gid = $this->_resolve_garesid($gid);
             if ($limit === null) {
                 $limit = $this->_tri_passager_row_limit();
@@ -2084,6 +2101,8 @@
             $fetch = $limit + 1;
             $venteScope0 = $this->_tri_passager_vente_scope_sql('p0', 'sgv0', 'ul0', 'sg0');
             $venteScope = $this->_tri_passager_vente_scope_sql('p', 'sgv', 'ul', 'sg');
+            $sgScope0 = $this->_sql_scope_facturation_sousgare('p0', $sg);
+            $sgScope = $this->_sql_scope_facturation_sousgare('p', $sg);
 
             // Préfiltre indexé sur la gare de vente (évite de tronquer avant le filtre gare).
             $preJoin = ' LEFT JOIN attributions_role ar0 ON p0.idcptuser = ar0.roleattribut
@@ -2120,6 +2139,7 @@
                     AND p0.statut_reprog IS NULL
                     {$preWhere}
                     {$venteScope0}
+                    {$sgScope0}
                     ORDER BY p0.datep_create DESC, p0.code_passager DESC
                     LIMIT ?
                 ) filt
@@ -2142,6 +2162,7 @@
                 WHERE e.ekey = ?
                 AND p.datep_create BETWEEN ? AND ?
                 {$venteScope}
+                {$sgScope}
                 ORDER BY p.datep_create DESC, p.code_passager DESC",
                 $params
             );
@@ -2153,10 +2174,10 @@
             if ($truncated) {
                 $rows = array_slice($rows, 0, $limit);
             }
-            // Expansion transit : jambes vendues depuis la même gare (même si départ ailleurs).
-            $rows = $this->_tri_expand_transit_jambes($cid, $rows, $datedb, $datef, $gid);
+            // Expansion transit : jambes facturées dans la même sous-gare.
+            $rows = $this->_tri_expand_transit_jambes($cid, $rows, $datedb, $datef, $gid, $sg);
             $rows = $this->_tri_annotate_nbr_jambes($rows);
-            $rows = $this->_tri_filter_scope_rows($rows, $datedb, $datef, $gid);
+            $rows = $this->_tri_filter_scope_rows($rows, $datedb, $datef, $gid, $sg);
             return array('rows' => $rows, 'truncated' => $truncated, 'limit' => $limit);
         }
 
@@ -2243,16 +2264,17 @@
         }
 
         /**
-         * Filet final : dates du formulaire (+ gare de vente du tri si fournie).
+         * Filet final : dates + gare (+ sous-gare de facturation si fournie).
          *
          * @param object[] $rows
          * @return object[]
          */
-        protected function _tri_filter_scope_rows(array $rows, $datedb, $datef, $gid = null)
+        protected function _tri_filter_scope_rows(array $rows, $datedb, $datef, $gid = null, $sg = null)
         {
             $datedb = substr(trim((string) $datedb), 0, 10);
             $datef = substr(trim((string) $datef), 0, 10);
             $gid = ($gid === null || $gid === '' || $gid === false) ? null : (string) $gid;
+            $sg = ($sg === null || $sg === '' || $sg === false) ? null : (string) $sg;
             $out = array();
             foreach ($rows as $r) {
                 $dc = isset($r->datep_create) ? substr((string) $r->datep_create, 0, 10) : '';
@@ -2270,6 +2292,19 @@
                         continue;
                     }
                 }
+                if ($sg !== null) {
+                    $sgv = isset($r->idsousgare_vente) ? trim((string) $r->idsousgare_vente) : '';
+                    if ($sgv !== '' && $sgv !== '0') {
+                        if ($sgv !== $sg) {
+                            continue;
+                        }
+                    } else {
+                        $dep = isset($r->departclient_idgare) ? trim((string) $r->departclient_idgare) : '';
+                        if ($dep !== '' && $dep !== $sg) {
+                            continue;
+                        }
+                    }
+                }
                 $out[] = $r;
             }
             return $out;
@@ -2283,7 +2318,7 @@
          * @param object[] $rows
          * @return object[]
          */
-        protected function _tri_expand_transit_jambes($cid, array $rows, $datedb = null, $datef = null, $gid = null)
+        protected function _tri_expand_transit_jambes($cid, array $rows, $datedb = null, $datef = null, $gid = null, $sg = null)
         {
             if (empty($rows)) {
                 return $rows;
@@ -2364,6 +2399,7 @@
                 $extraSql .= $this->_tri_passager_vente_scope_sql('p', 'sgv', 'ul', 'sg');
                 $extraParams[] = $this->_resolve_garesid($gid);
             }
+            $extraSql .= $this->_sql_scope_facturation_sousgare('p', $sg);
             $q = $this->db->query(
                 "SELECT {$cols}
                 {$from}
@@ -2521,8 +2557,16 @@
                     AND p.actif_pas =0")->result(); return $this->normalize_ticket_prix_rows($rows);        }*/
         
 
-        public function trirep($cid, $datedb, $datef, $gid)
+        /**
+         * État reprogrammation : borné à la sous-gare de facturation (idsousgare_vente).
+         * @param string|int|null $sg idsousgare courante ; null = pas de filtre SG (compat).
+         */
+        public function trirep($cid, $datedb, $datef, $gid, $sg = null)
         {
+                $cidEsc = $this->db->escape($cid);
+                $dbEsc = $this->db->escape($datedb);
+                $dfEsc = $this->db->escape($datef);
+                $sgSql = $this->_sql_scope_facturation_sousgare('p', $sg);
                 $rows = $this->db->query(
                     "SELECT * FROM report rp
                     JOIN tamponcode tp ON rp.code_tick_tamp = tp.tamponcod
@@ -2539,17 +2583,23 @@
                     JOIN gare_dest dest ON lg.gadest_lg = dest.code_gadest
                     JOIN compagnies c ON dest.id_compaga = c.cle_compagnie
                     JOIN entreprise e ON c.id_entrep = e.id_entreprise
-                    WHERE e.ekey = '$cid'
-                    AND rp.date BETWEEN '$datedb' AND '$datef'
+                    WHERE e.ekey = {$cidEsc}
+                    AND rp.date BETWEEN {$dbEsc} AND {$dfEsc}
                     AND p.statut_reprog ='repor'
                     AND h.h_active = 1
-                    AND ex.code_gaexp = '$gid'
                     AND tp.actif_tamp = 0
-                    AND p.actif_pas = 0")->result(); return $this->normalize_ticket_prix_rows($rows);        }
+                    AND p.actif_pas = 0
+                    {$sgSql}")->result();
+                return $this->normalize_ticket_prix_rows($rows);
+        }
 
-        //passager reprogrammer
-        public function trireparchad($cid, $datedb, $datef)
+        //passager reprogrammer (admin) — aussi filtré par sous-gare de session si fournie
+        public function trireparchad($cid, $datedb, $datef, $sg = null)
         {
+                $cidEsc = $this->db->escape($cid);
+                $dbEsc = $this->db->escape($datedb);
+                $dfEsc = $this->db->escape($datef);
+                $sgSql = $this->_sql_scope_facturation_sousgare('p', $sg);
                 $rows = $this->db->query(
                     "SELECT * FROM report rp
                     JOIN tamponcode tp ON rp.code_tick_tamp = tp.tamponcod
@@ -2570,9 +2620,12 @@
                     JOIN gare_dest dest ON lg.gadest_lg = dest.code_gadest
                     JOIN compagnies c ON dest.id_compaga = c.cle_compagnie
                     JOIN entreprise e ON c.id_entrep = e.id_entreprise
-                    WHERE e.ekey = '$cid'
-                    AND rp.date BETWEEN '$datedb' AND '$datef'
-                    AND p.statut_reprog ='repor'")->result(); return $this->normalize_ticket_prix_rows($rows);        }
+                    WHERE e.ekey = {$cidEsc}
+                    AND rp.date BETWEEN {$dbEsc} AND {$dfEsc}
+                    AND p.statut_reprog ='repor'
+                    {$sgSql}")->result();
+                return $this->normalize_ticket_prix_rows($rows);
+        }
 
         public function trirepad($cid, $datedb, $datef)
         {
@@ -4739,7 +4792,7 @@
          * @param object[] $rows
          * @return object[]
          */
-        protected function _conf_annotate_and_expand_transit($cid, array $rows)
+        protected function _conf_annotate_and_expand_transit($cid, array $rows, $sg = null)
         {
             if (empty($rows)) {
                 return $rows;
@@ -4806,6 +4859,7 @@
                         $seen[(string) $r->code_passager] = true;
                     }
                 }
+                $sgSql = $this->_sql_scope_facturation_sousgare('p', $sg);
                 $extra = $this->db->query(
                     "SELECT * FROM tamponcode ctp
                     JOIN passager p ON p.code_passager = ctp.tamponcod
@@ -4826,7 +4880,8 @@
                     AND p.statut_confirme = 'confirm'
                     AND h.h_active = 1
                     AND p.actif_pas = 0
-                    AND ctp.actif_tamp = 0",
+                    AND ctp.actif_tamp = 0
+                    {$sgSql}",
                     array($cid)
                 )->result();
                 $extra = $this->normalize_ticket_prix_rows($extra);
@@ -4849,8 +4904,15 @@
 
         public function triconfarch($cid, $datedb, $datef, $gid, $sg = FALSE)
         {
-                // Gare = celle de l’agent qui a confirmé (ul.guser), pas la gare de ligne / sous-gare d’embarquement.
-                // Ainsi le chef voit toutes les jambes d’un transit confirmé dans sa gare.
+                // Sous-gare de facturation (idsousgare_vente) ; sans $sg : gare agent (legacy).
+                $cidEsc = $this->db->escape($cid);
+                $dbEsc = $this->db->escape($datedb);
+                $dfEsc = $this->db->escape($datef);
+                $gidEsc = $this->db->escape($gid);
+                $sgSql = $this->_sql_scope_facturation_sousgare('p', $sg);
+                $gareSql = ($sgSql === '')
+                    ? " AND ul.guser = {$gidEsc} "
+                    : '';
                 $rows = $this->db->query(
                     "SELECT * FROM tamponcode ctp
                     JOIN passager p ON p.code_passager = ctp.tamponcod
@@ -4868,20 +4930,29 @@
                     JOIN gare_dest dest ON lg.gadest_lg = dest.code_gadest
                     JOIN compagnies c ON dest.id_compaga = c.cle_compagnie
                     JOIN entreprise e ON c.id_entrep = e.id_entreprise
-                    WHERE e.ekey = '$cid'
-                    AND p.datep_create BETWEEN '$datedb' AND '$datef'
+                    WHERE e.ekey = {$cidEsc}
+                    AND p.datep_create BETWEEN {$dbEsc} AND {$dfEsc}
                     AND p.statut_confirme = 'confirm'
-                    AND ul.guser = '$gid'
+                    {$gareSql}
+                    {$sgSql}
                     AND h.h_active = 1
                     AND p.actif_pas = 0
                     AND ctp.actif_tamp = 0")->result();
                 $rows = $this->normalize_ticket_prix_rows($rows);
-                return $this->_conf_annotate_and_expand_transit($cid, $rows);
+                return $this->_conf_annotate_and_expand_transit($cid, $rows, $sg);
         }
 
         public function triconf($cid, $datedb, $datef, $gid, $sg = FALSE)
         {
-                // Gare = celle de l’agent qui a confirmé (ul.guser), pas la gare de ligne / sous-gare d’embarquement.
+                // Sous-gare de facturation (idsousgare_vente) ; sans $sg : gare agent (legacy).
+                $cidEsc = $this->db->escape($cid);
+                $dbEsc = $this->db->escape($datedb);
+                $dfEsc = $this->db->escape($datef);
+                $gidEsc = $this->db->escape($gid);
+                $sgSql = $this->_sql_scope_facturation_sousgare('p', $sg);
+                $gareSql = ($sgSql === '')
+                    ? " AND ul.guser = {$gidEsc} "
+                    : '';
                 $rows = $this->db->query(
                     "SELECT * FROM tamponcode ctp
                     JOIN passager p ON p.code_passager = ctp.tamponcod
@@ -4899,15 +4970,16 @@
                     JOIN gare_dest dest ON lg.gadest_lg = dest.code_gadest
                     JOIN compagnies c ON dest.id_compaga = c.cle_compagnie
                     JOIN entreprise e ON c.id_entrep = e.id_entreprise
-                    WHERE e.ekey = '$cid'
-                    AND p.datep_create BETWEEN '$datedb' AND '$datef'
+                    WHERE e.ekey = {$cidEsc}
+                    AND p.datep_create BETWEEN {$dbEsc} AND {$dfEsc}
                     AND p.statut_confirme = 'confirm'
-                    AND ul.guser = '$gid'
+                    {$gareSql}
+                    {$sgSql}
                     AND h.h_active = 1
                     AND p.actif_pas = 0
                     AND ctp.actif_tamp = 0")->result();
                 $rows = $this->normalize_ticket_prix_rows($rows);
-                return $this->_conf_annotate_and_expand_transit($cid, $rows);
+                return $this->_conf_annotate_and_expand_transit($cid, $rows, $sg);
         }
         
         public function ventead($cid, $datedb, $datef)

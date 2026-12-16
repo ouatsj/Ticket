@@ -46,6 +46,10 @@
             $params['layout_page'] = $page;
             $params['layout_guichet_banner'] = function_exists('auth_session_show_guichet_banner')
                 && auth_session_show_guichet_banner($page);
+            // Pour le bandeau « Connecté en tant que… (sous-gare) » hors URLs gares/gTc.
+            if (!empty($pdata['bus_stop']) && is_object($pdata['bus_stop'])) {
+                $params['bus_stop'] = $pdata['bus_stop'];
+            }
 
             /* Ticket POS / TPE : HTML nu, sans chrome Beagle (format papier). */
             if (!empty($pdata['layout_print'])) {

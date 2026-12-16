@@ -23,6 +23,22 @@
          *
          */
         
+        /**
+         * Titre barre : gare + sous-gare (comme ACCUEIL), pour VOIR ETATS / tris.
+         */
+        protected function _etats_pagetitle($bus_stop, $suffix = 'ETATS')
+        {
+            $gare = '';
+            if (!empty($bus_stop->garenom)) {
+                $gare = $bus_stop->garenom;
+            } elseif (!empty($bus_stop->idengare)) {
+                $gare = $bus_stop->idengare;
+            }
+            $sous = !empty($bus_stop->nomsousgare) ? $bus_stop->nomsousgare : '';
+            $ent = isset($this->company->nom_entreprise) ? $this->company->nom_entreprise : '';
+            $this->property['pagetitle'] .= "•{$gare}•&nbsp;{$sous}&nbsp;•{$suffix}<strong>•&nbsp;{$ent}</strong>";
+        }
+
         public function view($ckey, $uid, $gd, $sg)
         {
             $this->company = $this->m_entreprises->get_key($ckey);
@@ -33,7 +49,7 @@
             $conex = $this->_roleattribut_guard_bind($uid, $this->company->ekey, $gd);
             $this->property['conex'] = $conex;
             $this->property['compagnies'] = $this->m_compagnies->get();
-            $this->property['pagetitle'] .= "• PASSAGERS<strong>•&nbsp;{$this->company->nom_entreprise}</strong>";
+            $this->_etats_pagetitle($bus_stop, 'ETATS');
 
             // daypassagers (getdayad/getday) retiré : jamais utilisé dans la vue index,
             // mais chargeait tous les passagers du jour avec 10+ JOINs.
@@ -110,8 +126,8 @@
                 }
             }
 
-            // Toujours borné aux dates du formulaire ET à la gare du tri ($gd).
-            $pack = $this->m_passager->alldayarch($this->company->ekey, $ddbt, $dfin, $gd, $triQ);
+            // Borné aux dates + gare hub + sous-gare de facturation ($sg).
+            $pack = $this->m_passager->alldayarch($this->company->ekey, $ddbt, $dfin, $gd, $triQ, null, $sg);
             // Compat : anciennes versions renvoyaient un tableau de lignes.
             if (isset($pack['rows']) && is_array($pack['rows'])) {
                 $historiques = $pack['rows'];
@@ -124,8 +140,9 @@
             }
             $directs = array();
             $transits = array();
+            $sgStr = trim((string) $sg);
             foreach ($historiques as $row) {
-                // Filet : dates + gare de vente (agent), pas gare de départ de jambe.
+                // Filet : dates + gare de vente + sous-gare de facturation.
                 $dc = isset($row->datep_create) ? substr((string) $row->datep_create, 0, 10) : '';
                 if ($dc !== '' && ($dc < $ddbt || $dc > $dfin)) {
                     continue;
@@ -138,6 +155,19 @@
                 }
                 if ($gp !== '' && $gp !== (string) $gd) {
                     continue;
+                }
+                if ($sgStr !== '' && $sgStr !== '0') {
+                    $sgv = isset($row->idsousgare_vente) ? trim((string) $row->idsousgare_vente) : '';
+                    if ($sgv !== '' && $sgv !== '0') {
+                        if ($sgv !== $sgStr) {
+                            continue;
+                        }
+                    } else {
+                        $dep = isset($row->departclient_idgare) ? trim((string) $row->departclient_idgare) : '';
+                        if ($dep !== '' && $dep !== $sgStr) {
+                            continue;
+                        }
+                    }
                 }
                 if (!empty($row->est_transit) && (int) $row->est_transit === 1) {
                     $transits[] = $row;
@@ -155,6 +185,7 @@
             $this->property['tri_limit'] = $triLimit;
             $this->property['tri_warn'] = $triWarn;
             $this->property['tri_gare'] = $gd;
+            $this->_etats_pagetitle($bus_stop, 'TRI PASSAGER');
 
                 $this->property['garedeparts'] = $this->m_sousgare->get($this->company->id_entreprise, $gd);
                 $this->property['typesclients'] = $this->m_type_client->get();
@@ -278,10 +309,11 @@
 
             $conex = $this->_roleattribut_guard_bind($uid, $this->company->ekey, $gd);
             $this->property['conex'] = $conex;
+            // Toujours borné à la sous-gare de session (facturation), y compris admin.
             if ($this->session->agent->userole === '1' OR $this->session->agent->userole === '2') {
-                $rows = $this->m_passager->trireparchad($this->company->ekey, $ddbt, $dfin);
+                $rows = $this->m_passager->trireparchad($this->company->ekey, $ddbt, $dfin, $sg);
             } else {
-                $rows = $this->m_passager->trirep($this->company->ekey, $ddbt, $dfin, $gd);
+                $rows = $this->m_passager->trirep($this->company->ekey, $ddbt, $dfin, $gd, $sg);
             }
             if (!is_array($rows)) {
                 $rows = array();
@@ -294,6 +326,7 @@
             $this->property['historiquesrepro_multi'] = $split['multi'];
             $this->property['tri_debut'] = $ddbt;
             $this->property['tri_fin'] = $dfin;
+            $this->_etats_pagetitle($bus_stop, 'ETAT REPROGRAMMATION');
             return $this->layout->view('_historique/tri_reppassager', $this->property);
         }
 
@@ -410,7 +443,7 @@
 
             $pas = $this->db->query(
                 "SELECT p.code_passager, p.code_ticket, p.reimprime, p.actif_pas, p.statut_code,
-                        ctp.tamponcodtr
+                        p.idsousgare_vente, p.departclient_idgare, ctp.tamponcodtr
                  FROM passager p
                  JOIN tamponcode ctp ON ctp.tamponcod = p.code_passager
                  WHERE p.code_passager = ?
@@ -423,25 +456,52 @@
                 return;
             }
 
+            // Sous-gare de facturation : toutes les jambes y sont repositionnées (file TICKET).
+            $sgFactu = '';
+            if (isset($pas->idsousgare_vente) && (string) $pas->idsousgare_vente !== '' && (string) $pas->idsousgare_vente !== '0') {
+                $sgFactu = trim((string) $pas->idsousgare_vente);
+            }
+            if ($sgFactu === '' && $idsg !== null && (string) $idsg !== '' && (string) $idsg !== '0') {
+                $sgFactu = trim((string) $idsg);
+            }
+            if ($sgFactu === '' && isset($pas->departclient_idgare)) {
+                $sgFactu = trim((string) $pas->departclient_idgare);
+            }
+
             $codes = array($code_passager);
             $tr = isset($pas->tamponcodtr) ? trim((string) $pas->tamponcodtr) : '';
-            if ($tr !== '' && preg_match('/^\d{6}TR/', $tr)) {
+            $isMulti = ($tr !== '' && preg_match('/^\d{6}TR/', $tr));
+            if ($isMulti) {
                 $sibs = $this->db->query(
-                    "SELECT p.code_passager
+                    "SELECT p.code_passager, p.idsousgare_vente
                      FROM tamponcode ctp
                      JOIN passager p ON p.code_passager = ctp.tamponcod
                      WHERE ctp.tamponcodtr = ?
                      AND p.actif_pas = 0
-                     AND p.statut_code = 'vendu'",
+                     AND p.statut_code = 'vendu'
+                     ORDER BY p.createpas_at ASC, p.code_passager ASC",
                     array($tr)
                 )->result();
                 $codes = array();
                 foreach ($sibs as $s) {
                     $codes[] = (string) $s->code_passager;
+                    if ($sgFactu === '' && isset($s->idsousgare_vente)
+                        && (string) $s->idsousgare_vente !== '' && (string) $s->idsousgare_vente !== '0'
+                    ) {
+                        $sgFactu = trim((string) $s->idsousgare_vente);
+                    }
                 }
                 if (empty($codes)) {
                     $codes = array($code_passager);
                 }
+            }
+            if ($sgFactu === '' || $sgFactu === '0') {
+                $this->session->set_flashdata(
+                    'sale_error',
+                    'Sous-gare de facturation introuvable pour ce report.'
+                );
+                $this->_reprog_etat_redirect_back($ckey, $cpus, $g, $idsg);
+                return;
             }
 
             // Une seule fois : ordre reposition_report déjà consommé (réimprimé).
@@ -488,8 +548,10 @@
             }
             $okN = 0;
             $err = '';
+            // Multi : forcer toutes les jambes dans la SG de facturation (pas le départ de chaque jambe).
+            $forceSg = true;
             foreach ($codes as $c) {
-                $out = $this->m_ordres->ensure_reposition($c, $op, $idsg, 'reposition_report');
+                $out = $this->m_ordres->ensure_reposition($c, $op, $sgFactu, 'reposition_report', $forceSg);
                 if (!empty($out['ok'])) {
                     $okN++;
                 } elseif ($err === '' && !empty($out['error'])) {
@@ -508,7 +570,8 @@
             } else {
                 $this->session->set_flashdata(
                     'sale_success',
-                    'Report repositionné (' . $okN . ' ticket(s)) : ouvrez TICKET au guichet pour une impression unique.'
+                    'Report repositionné (' . $okN . ' ticket(s)) en sous-gare de facturation'
+                    . ' : ouvrez TICKET au guichet pour une impression unique.'
                 );
             }
             $this->_reprog_etat_redirect_back($ckey, $cpus, $g, $idsg);
@@ -560,6 +623,7 @@
             $this->property['historiquesconfirme_transit'] = $transits;
             $this->property['tri_conf_debut'] = $ddbt;
             $this->property['tri_conf_fin'] = $dfin;
+            $this->_etats_pagetitle($bus_stop, 'ETAT CONFIRMATION');
 
                 return $this->layout->view('_historique/tri_confpassager', $this->property);
          

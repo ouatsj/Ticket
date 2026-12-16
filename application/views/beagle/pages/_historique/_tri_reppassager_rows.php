@@ -9,8 +9,9 @@ if (!isset($__ticket_url)) {
 }
 
 foreach ($historiquesrepro as $item):
-    $sgTicket = (isset($item->departclient_idgare) && $item->departclient_idgare)
-        ? $item->departclient_idgare
+    // Toujours la sous-gare de facturation (session / idsousgare_vente), pas le départ de jambe.
+    $sgFactu = (isset($item->idsousgare_vente) && $item->idsousgare_vente)
+        ? $item->idsousgare_vente
         : $bus_stop->idsousgare;
     $repoUrl = site_url(
         'Historique_Passagers/repositionner_report/'
@@ -18,7 +19,7 @@ foreach ($historiquesrepro as $item):
         . rawurlencode($item->code_passager) . '/'
         . $bus_stop->idengare . '/'
         . $conex->roleattribut . '/'
-        . $sgTicket
+        . $sgFactu
     );
     $repoState = isset($item->repo_state) ? (string) $item->repo_state : 'none';
     $trLabel = isset($item->tamponcodtr) ? trim((string) $item->tamponcodtr) : '';

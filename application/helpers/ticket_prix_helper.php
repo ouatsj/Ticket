@@ -981,6 +981,62 @@ if (!function_exists('ticket_heure_depart_affiche')) {
     }
 }
 
+if (!function_exists('ticket_heure_depart_pour_item')) {
+    /**
+     * Heure de départ affichée pour un passager (liste confirmation / états),
+     * avec décalage position sous-gare (Avant / Maintenant / Après).
+     *
+     * @param object      $item
+     * @param object|null $bus_stop sous-gare de session (idengare préféré)
+     * @return string HH:MM
+     */
+    function ticket_heure_depart_pour_item($item, $bus_stop = null)
+    {
+        $heureRaw = (is_object($item) && isset($item->heure)) ? $item->heure : '';
+        $fallback = ticket_heure_hhmm($heureRaw);
+        if ($fallback === '' || !is_object($item)) {
+            return $fallback;
+        }
+
+        $idsg = isset($item->departclient_idgare) ? $item->departclient_idgare : null;
+        $idl = isset($item->ident_ligne) ? $item->ident_ligne : null;
+        $idh = isset($item->id_ligneheure) ? $item->id_ligneheure : null;
+        if ($idsg === null || $idsg === '' || $idl === null || $idl === '' || $idh === null || $idh === '') {
+            return $fallback;
+        }
+
+        $CI =& get_instance();
+        if (!isset($CI->m_gare_depart)) {
+            $CI->load->model('Gare_depart_model', 'm_gare_depart');
+        }
+
+        $entId = 0;
+        if (isset($CI->session->company->id_entreprise)) {
+            $entId = (int) $CI->session->company->id_entreprise;
+        } elseif (isset($CI->entreprise->id_entreprise)) {
+            $entId = (int) $CI->entreprise->id_entreprise;
+        }
+        if ($entId <= 0) {
+            return $fallback;
+        }
+
+        $gareRef = '';
+        if (is_object($bus_stop) && !empty($bus_stop->idengare)) {
+            $gareRef = (string) $bus_stop->idengare;
+        } elseif (!empty($item->idengare)) {
+            $gareRef = (string) $item->idengare;
+        } elseif (!empty($item->code_gaexp)) {
+            $gareRef = (string) $item->code_gaexp;
+        }
+        if ($gareRef === '') {
+            return $fallback;
+        }
+
+        $ressougare = $CI->m_gare_depart->getgar($entId, $gareRef, $idsg, $idl, $idh);
+        return ticket_heure_depart_affiche($heureRaw, $ressougare);
+    }
+}
+
 if (!function_exists('ticket_code_for_leg')) {
     /**
      * Code ticket imprimable par jambe transit.

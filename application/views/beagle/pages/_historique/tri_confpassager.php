@@ -46,7 +46,12 @@
 
                 <div class="title">Confirmations de la gare
                     <?= isset($bus_stop->idengare) ? htmlspecialchars((string) $bus_stop->idengare) : ''; ?>
-                    <span class="text-muted font-weight-normal">(agent ayant confirmé)</span>
+                    <?php if (!empty($bus_stop->nomsousgare)): ?>
+                        — <?= htmlspecialchars((string) $bus_stop->nomsousgare); ?>
+                        <span class="text-muted font-weight-normal">(sous-gare de facturation)</span>
+                    <?php else: ?>
+                        <span class="text-muted font-weight-normal">(sous-gare de facturation)</span>
+                    <?php endif; ?>
                     <?php if (!empty($tri_conf_debut) && !empty($tri_conf_fin)): ?>
                         <span class="text-muted font-weight-normal">
                             · du <?= htmlspecialchars((string) $tri_conf_debut); ?>
@@ -106,6 +111,7 @@
                 <div class="tab-content">
                     <div class="tab-pane fade show active" id="pane-conf-direct" role="tabpanel">
                         <p class="small text-muted mb-2">Réimpression uniquement via Epson (ticket unique).</p>
+                        <div class="table-responsive noSwipe">
                         <table class="table table-striped table-borderless" id="table1-conf-direct">
                             <thead>
                             <tr>
@@ -126,12 +132,14 @@
                             ?>
                             </tbody>
                         </table>
+                        </div>
                         <?php if ($__n_direct === 0): ?>
                             <p class="text-muted mb-0">Aucune confirmation directe sur cette période.</p>
                         <?php endif; ?>
                     </div>
                     <div class="tab-pane fade" id="pane-conf-transit" role="tabpanel">
                         <p class="small text-muted mb-2">Toutes les jambes du voyage confirmé dans cette gare — chacune a son bouton Epson.</p>
+                        <div class="table-responsive noSwipe">
                         <table class="table table-striped table-borderless" id="table1-conf-transit">
                             <thead>
                             <tr>
@@ -153,6 +161,7 @@
                             ?>
                             </tbody>
                         </table>
+                        </div>
                         <?php if ($__n_transit === 0): ?>
                             <p class="text-muted mb-0">Aucune confirmation transit sur cette période.</p>
                         <?php endif; ?>

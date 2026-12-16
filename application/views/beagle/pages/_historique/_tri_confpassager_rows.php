@@ -31,7 +31,7 @@ if (!isset($__conf_print_mode)) {
                             </td>
                             <td>
                                 <span>Départ:<?= $item->date_progr; ?></span><br>
-                                <span>Heure:<?= $item->heure; ?></span><br>
+                                <span>Heure:<?= htmlspecialchars(ticket_heure_depart_pour_item($item, isset($bus_stop) ? $bus_stop : null), ENT_QUOTES, 'UTF-8'); ?></span><br>
                                 <span>Axe:<?= ticket_axe_label($item); ?> <?= $item->quart; ?></span>
                             </td>
                             <td>

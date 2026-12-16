@@ -54,6 +54,10 @@ $__ticket_url = site_url(
             <div class="card-header">
                 <div class="title">
                     État reprogrammation
+                    <?php if (!empty($bus_stop->nomsousgare)): ?>
+                        — <?= htmlspecialchars((string) $bus_stop->nomsousgare); ?>
+                        <span class="text-muted font-weight-normal">(sous-gare de facturation)</span>
+                    <?php endif; ?>
                     <?php if (!empty($tri_debut) && !empty($tri_fin)): ?>
                         <span class="text-muted font-weight-normal">
                             · du <?= htmlspecialchars((string) $tri_debut); ?>
@@ -62,7 +66,7 @@ $__ticket_url = site_url(
                     <?php endif; ?>
                 </div>
             </div>
-            <div class="card-body" style="overflow: visible;">
+            <div class="card-body">
                 <p class="small text-muted mb-2">
                     <strong>Repositionner</strong> envoie le report dans la file <em>TICKET</em> du guichet
                     pour <strong>une seule</strong> réimpression (vues EPSON guichet).
@@ -114,6 +118,7 @@ $__ticket_url = site_url(
                 <div class="tab-content">
                     <div class="tab-pane fade show active" id="pane-rep-direct" role="tabpanel">
                         <p class="small text-muted mb-2">Reports à une jambe — réimpression via TICKET (EPSON guichet).</p>
+                        <div class="table-responsive noSwipe">
                         <table class="table table-striped table-borderless" id="table-rep-direct">
                             <thead>
                             <tr>
@@ -134,6 +139,7 @@ $__ticket_url = site_url(
                             ?>
                             </tbody>
                         </table>
+                        </div>
                         <p class="text-muted filtre-tri-vide d-none mb-0">Aucun report direct pour cette recherche.</p>
                         <?php if ($__n_direct === 0): ?>
                             <p class="text-muted mb-0" id="rep-direct-empty">Aucun report direct sur cette période.</p>
@@ -143,6 +149,7 @@ $__ticket_url = site_url(
                         <p class="small text-muted mb-2">
                             Reports multi-correspondances — Repositionner remet toutes les jambes du voyage en file TICKET (1 fois).
                         </p>
+                        <div class="table-responsive noSwipe">
                         <table class="table table-striped table-borderless" id="table-rep-multi">
                             <thead>
                             <tr>
@@ -164,6 +171,7 @@ $__ticket_url = site_url(
                             ?>
                             </tbody>
                         </table>
+                        </div>
                         <p class="text-muted filtre-tri-vide d-none mb-0">Aucun report multi-jambes pour cette recherche.</p>
                         <?php if ($__n_multi === 0): ?>
                             <p class="text-muted mb-0" id="rep-multi-empty">Aucun report multi-jambes sur cette période.</p>

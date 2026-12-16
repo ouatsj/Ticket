@@ -71,6 +71,7 @@ defined('BASEPATH') OR exit('No direct script access allowed'); ?>
                         <span class="text-muted" id="filtre-tri-passager-esc-count"></span>
                     </div>
                 </div>
+                <div class="table-responsive noSwipe">
                 <table class="table table-striped table-borderless" id="table-tri-escale">
                     <thead>
                     <tr>
@@ -161,6 +162,7 @@ defined('BASEPATH') OR exit('No direct script access allowed'); ?>
                     </tbody>
                     
                 </table>
+                </div>
                 <p class="text-muted filtre-tri-esc-vide d-none mb-0">Aucun résultat pour cette recherche.</p>
                 
             </div>

@@ -63,7 +63,12 @@ defined('BASEPATH') OR exit('No direct script access allowed'); ?>
 
                 <div class="title">Passagers — gare
                     <?= isset($bus_stop->idengare) ? htmlspecialchars($bus_stop->idengare) : ''; ?>
-                    <span class="text-muted font-weight-normal">(lieu de vente)</span>
+                    <?php if (!empty($bus_stop->nomsousgare)): ?>
+                        — <?= htmlspecialchars((string) $bus_stop->nomsousgare); ?>
+                        <span class="text-muted font-weight-normal">(sous-gare de facturation)</span>
+                    <?php else: ?>
+                        <span class="text-muted font-weight-normal">(lieu de vente)</span>
+                    <?php endif; ?>
                     <?php if (!empty($tri_debut) && !empty($tri_fin)): ?>
                         <span class="text-muted font-weight-normal">
                             · émission du <?= htmlspecialchars((string) $tri_debut); ?>
@@ -73,7 +78,7 @@ defined('BASEPATH') OR exit('No direct script access allowed'); ?>
                 </div>
 
             </div>
-            <div class="card-body" style="overflow: visible;">
+            <div class="card-body">
                 <?php
                     $__tri_debut = isset($tri_debut) ? (string) $tri_debut : '';
                     $__tri_fin = isset($tri_fin) ? (string) $tri_fin : '';
@@ -172,6 +177,7 @@ defined('BASEPATH') OR exit('No direct script access allowed'); ?>
                 <div class="tab-content">
                     <div class="tab-pane fade show active" id="pane-tri-direct" role="tabpanel">
                         <p class="small text-muted mb-2">Impression : ticket unique de la ligne.</p>
+                        <div class="table-responsive noSwipe">
                         <table class="table table-striped table-borderless" id="table1-direct">
                             <thead>
                             <tr>
@@ -192,10 +198,12 @@ defined('BASEPATH') OR exit('No direct script access allowed'); ?>
                             ?>
                             </tbody>
                         </table>
+                        </div>
                         <p class="text-muted filtre-tri-vide d-none mb-0">Aucun ticket direct pour cette recherche.</p>
                     </div>
                     <div class="tab-pane fade" id="pane-tri-transit" role="tabpanel">
                         <p class="small text-muted mb-2">Jambes du voyage vendues depuis cette gare (même si un départ est ailleurs) — impression globale de tous les tickets.</p>
+                        <div class="table-responsive noSwipe">
                         <table class="table table-striped table-borderless" id="table1-transit">
                             <thead>
                             <tr>
@@ -217,6 +225,7 @@ defined('BASEPATH') OR exit('No direct script access allowed'); ?>
                             ?>
                             </tbody>
                         </table>
+                        </div>
                         <p class="text-muted filtre-tri-vide d-none mb-0">Aucun ticket transit pour cette recherche.</p>
                     </div>
                 </div>
