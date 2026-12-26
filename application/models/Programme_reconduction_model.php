@@ -945,18 +945,22 @@ class Programme_reconduction_model extends CI_Model
         }
 
         $this->db->trans_begin();
+        // Libération no-show : détacher le siège ici + toutes les jambes multi du voyage.
+        if (!isset($this->m_programme)) {
+            $this->load->model('Programme_model', 'm_programme');
+        }
+        $noshow = array();
         foreach ($sieges as $n) {
-            if (empty($occSet[(int) $n])) {
-                continue;
+            if (!empty($occSet[(int) $n])) {
+                $noshow[] = (int) $n;
             }
-            $this->db->query(
-                "UPDATE passager
-                 SET num_siege_categorie = NULL
-                 WHERE code_pro = ?
-                   AND num_siege_categorie = ?
-                   AND actif_pas = 0",
-                array($detail->code_progr, (int) $n)
-            );
+        }
+        if (!empty($noshow)) {
+            $lib = $this->m_programme->liberer_sieges_programme($detail->code_progr, $noshow, false);
+            if (empty($lib['ok'])) {
+                $this->db->trans_rollback();
+                return array('ok' => false, 'error' => 'echec_liberation');
+            }
         }
         $ok = $this->db->insert($this->table_sortie, array(
             'code_progr_source' => $detail->code_progr,

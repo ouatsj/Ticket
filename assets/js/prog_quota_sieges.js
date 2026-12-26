@@ -513,6 +513,15 @@
 
             // Édition / reconduction : trous autorisés (= libération ou blocage)
             if (state.editMode || state.recoMode) {
+                // Seul l'admin peut décocher un siège déjà vendu (libération n°).
+                if (cb.getAttribute('data-sold') === '1' && !cb.checked && !state.isAdmin) {
+                    state.reverting = true;
+                    cb.checked = true;
+                    state.reverting = false;
+                    setSummary('Seul un administrateur peut libérer un siège déjà vendu.');
+                    syncHidden();
+                    return;
+                }
                 if (cb.getAttribute('data-sold') === '1' && !cb.checked) {
                     var lab = cb.closest('label');
                     if (lab) {
@@ -742,13 +751,22 @@
             var btnNone = block.querySelector('.js-quota-uncheck-all');
             if (btnNone) {
                 btnNone.addEventListener('click', function () {
+                    var blockedSold = false;
                     grid.querySelectorAll('.js-quota-siege').forEach(function (cb) {
-                        if (!cb.disabled) {
-                            cb.checked = false;
+                        if (cb.disabled) {
+                            return;
                         }
+                        // Non-admin : ne pas décocher les sièges déjà vendus.
+                        if (cb.getAttribute('data-sold') === '1' && !state.isAdmin) {
+                            blockedSold = true;
+                            return;
+                        }
+                        cb.checked = false;
                     });
                     syncHidden();
-                    setSummary('Au moins un siège requis.');
+                    setSummary(blockedSold
+                        ? 'Sièges vendus conservés (admin seul peut les libérer).'
+                        : 'Au moins un siège requis.');
                 });
             }
             if (form) {

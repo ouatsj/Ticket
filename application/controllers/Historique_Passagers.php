@@ -633,6 +633,14 @@
         public function suprime($ckey, $cdp, $ct, $uid, $g, $sg)
         {
             $this->company = $this->m_entreprises->get_key($ckey);
+            $role = isset($this->session->agent->userole) ? (string) $this->session->agent->userole : '';
+            if ($role !== '1') {
+                $this->session->set_flashdata(
+                    'sale_error',
+                    'Seul un administrateur peut annuler / libérer un siège déjà vendu.'
+                );
+                return $this->view($ckey, $uid, $g, $sg, $this->property);
+            }
             $motif = historique_modif_ticket_read_motif_post();
             if (!$motif['ok']) {
                 $this->session->set_flashdata('sale_error', $motif['error']);
@@ -640,14 +648,15 @@
             }
 
             $before = historique_modif_ticket_row_passager($this->db, $cdp, $ct);
-            $delarray = array(
-                'num_siege_categorie' => NULL,
-            );
-            $this->m_passager->update($cdp, $ct, $delarray);
+            $lib = $this->m_passager->liberer_siege_voyage($cdp, $ct);
+            if (empty($lib['ok'])) {
+                $this->session->set_flashdata('sale_error', 'Impossible de libérer le siège (toutes jambes).');
+                return $this->view($ckey, $uid, $g, $sg, $this->property);
+            }
 
             $changes = historique_modif_ticket_diff(
                 array('num_siege_categorie' => isset($before['num_siege_categorie']) ? $before['num_siege_categorie'] : null),
-                $delarray
+                array('num_siege_categorie' => NULL)
             );
             historique_modif_ticket_log($this->db, array(
                 'ekey' => $this->company->ekey,
@@ -659,6 +668,9 @@
                 'changes' => $changes,
                 'motif' => $motif['motif'],
                 'ordre_par' => $motif['ordre_par'],
+                'meta' => array(
+                    'jambes' => isset($lib['codes']) ? $lib['codes'] : array($cdp),
+                ),
             ));
 
                $this->property['UPDATE_SUCCESS'] = TRUE;
@@ -1130,11 +1142,28 @@
         public function suprimeconf($ckey, $cdp, $ct, $uid, $g, $sg)
         {
             $this->company = $this->m_entreprises->get_key($ckey);
-            $delconf = array(
-                    'num_siege_categorie' => NULL,
-                    'statut_confirme' => NULL,
+            $role = isset($this->session->agent->userole) ? (string) $this->session->agent->userole : '';
+            if ($role !== '1') {
+                $this->session->set_flashdata(
+                    'sale_error',
+                    'Seul un administrateur peut annuler / libérer un siège déjà vendu.'
                 );
-            $this->m_passager->update($cdp, $ct, $delconf);
+                return $this->view($ckey, $uid, $g, $sg, $this->property);
+            }
+            $lib = $this->m_passager->liberer_siege_voyage($cdp, $ct);
+            if (empty($lib['ok'])) {
+                $this->session->set_flashdata('sale_error', 'Impossible de libérer le siège (toutes jambes).');
+                return $this->view($ckey, $uid, $g, $sg, $this->property);
+            }
+            $codes = isset($lib['codes']) ? $lib['codes'] : array($cdp);
+            $esc = array();
+            foreach ($codes as $c) {
+                $esc[] = $this->db->escape($c);
+            }
+            $this->db->query(
+                "UPDATE passager SET statut_confirme = NULL
+                 WHERE code_passager IN (" . implode(',', $esc) . ")"
+            );
 
             $this->property['UPDATE_SUCCESS'] = TRUE;
           return $this->view($ckey, $uid, $g, $sg, $this->property);
@@ -1160,11 +1189,19 @@
         public function sup($ckey, $cdp, $tc, $uid, $g, $sg)
         {
             $this->company = $this->m_entreprises->get_key($ckey);
-
-            $delconf = array(
-                'num_siege_categorie' => NULL,
-            );
-            $this->m_passager->update($cdp, $tc, $delconf);
+            $role = isset($this->session->agent->userole) ? (string) $this->session->agent->userole : '';
+            if ($role !== '1') {
+                $this->session->set_flashdata(
+                    'sale_error',
+                    'Seul un administrateur peut annuler / libérer un siège déjà vendu.'
+                );
+                return $this->viewpass($ckey, $uid, $g, $sg, $this->property);
+            }
+            $lib = $this->m_passager->liberer_siege_voyage($cdp, $tc);
+            if (empty($lib['ok'])) {
+                $this->session->set_flashdata('sale_error', 'Impossible de libérer le siège (toutes jambes).');
+                return $this->viewpass($ckey, $uid, $g, $sg, $this->property);
+            }
 
                 $this->property['UPDATE_SUCCESS'] = TRUE;
                 return $this->viewpass($ckey, $uid, $g, $sg, $this->property);
@@ -1203,63 +1240,55 @@
         }
 
 
-        //supprimer ticket
+        //supprimer ticket (intégral, toutes jambes multi)
         public function supprimerticket($ckey, $codepas, $idtck, $uid, $g, $sg, $idntck = NULL)
         {
-            $this->company = $this->m_entreprises->get_key($ckey);          
-
-            if($idntck === NULL){
-
-                $argrepas = array(
-                            'code_passager' => $codepas,
-                            'code_ticket' => $idtck,
-                        );
-                $this->m_passager->del($codepas, $idtck, $argrepas);
-
-                
-                $arraytamp = array(
-                    'tampncod' => $codepas,
+            $this->company = $this->m_entreprises->get_key($ckey);
+            $role = isset($this->session->agent->userole) ? (string) $this->session->agent->userole : '';
+            if ($role !== '1') {
+                $this->session->set_flashdata(
+                    'sale_error',
+                    'Seul un administrateur peut supprimer un ticket.'
                 );
-                $this->m_tamponcode->del($codepas, $arraytamp);
-
-                $this->property['UPDATE_SUCCESS'] = TRUE;
                 return $this->view($ckey, $uid, $g, $sg, $this->property);
             }
-            else
-            {
-                $argrepas = array(
-                            'code_passager' => $codepas,
-                            'code_ticket' => $idtck,
-                        );
-                $this->m_passager->del($codepas, $idtck, $argrepas);
 
-                $argrenpas = array(
-                            'code_non_pass' => $codepas,
-                            'codeticket' => $idntck,
-                        );
-                $this->m_non_passager->del($codepas, $idntck, $argrenpas);
-
-                $arraytamp = array(
-                    'tampncod' => $codepas,
-                );
-                $this->m_tamponcode->del($codepas, $arraytamp);
-
-                $this->property['UPDATE_SUCCESS'] = TRUE;
+            $codes = $this->m_passager->codes_jambes_voyage($codepas);
+            $out = $this->m_passager->supprimer_ticket_voyage($codepas, $idtck);
+            if (empty($out['ok'])) {
+                $this->session->set_flashdata('sale_error', 'Impossible de supprimer le ticket (toutes jambes).');
                 return $this->view($ckey, $uid, $g, $sg, $this->property);
             }
-            
-            
+
+            if ($idntck !== NULL && !empty($codes)) {
+                foreach ($codes as $c) {
+                    $this->m_non_passager->del($c, $idntck, array(
+                        'code_non_pass' => $c,
+                        'codeticket' => $idntck,
+                    ));
+                }
+            }
+
+            $this->property['UPDATE_SUCCESS'] = TRUE;
+            return $this->view($ckey, $uid, $g, $sg, $this->property);
         }
 
         public function supprimerticketconf($ckey, $codepas, $idtck, $uid, $g, $sg)
         {
-            $this->company = $this->m_entreprises->get_key($ckey);          
-
-             $argrepas = array(
-                'code_passager' => $codepas,
-                'code_ticket' => $idtck,
-            );
-            $this->m_passager->del($codepas, $idtck, $argrepas);
+            $this->company = $this->m_entreprises->get_key($ckey);
+            $role = isset($this->session->agent->userole) ? (string) $this->session->agent->userole : '';
+            if ($role !== '1') {
+                $this->session->set_flashdata(
+                    'sale_error',
+                    'Seul un administrateur peut supprimer un ticket.'
+                );
+                return $this->view($ckey, $uid, $g, $sg, $this->property);
+            }
+            $out = $this->m_passager->supprimer_ticket_voyage($codepas, $idtck);
+            if (empty($out['ok'])) {
+                $this->session->set_flashdata('sale_error', 'Impossible de supprimer le ticket (toutes jambes).');
+                return $this->view($ckey, $uid, $g, $sg, $this->property);
+            }
 
             $this->property['UPDATE_SUCCESS'] = TRUE;
             return $this->view($ckey, $uid, $g, $sg, $this->property);

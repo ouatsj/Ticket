@@ -1181,6 +1181,19 @@
                 $sieges_bloques = array();
             }
 
+            $role_edit = isset($this->session->agent->userole)
+                ? (string) $this->session->agent->userole
+                : '';
+            // Seul l'admin peut libérer un n° déjà vendu (ticket conservé, siège détaché).
+            if ($role_edit !== '1' && !empty($sieges_liberer)) {
+                $this->session->set_flashdata(
+                    'prog_quota_error',
+                    'Seul un administrateur peut remettre en vente un siège déjà vendu.'
+                );
+                redirect('gares/'.$this->session->company->ekey. '/gTv/'. $gd. '/prog/'.$iduser.'/'.$idsg.'/'.  mdate("%d/%m/%Y", now('UTC')));
+                return;
+            }
+
             // Les sièges libérés doivent rester dans intervalle1/2 pour être revendables.
             $debut_quota = (int) $this->input->post('debut');
             $fin_quota = (int) $this->input->post('fin');
@@ -1222,9 +1235,6 @@
             if (!isset($this->m_siege_verrou)) {
                 $this->load->model('Ligne_heure_siege_verrou_model', 'm_siege_verrou');
             }
-            $role_edit = isset($this->session->agent->userole)
-                ? (string) $this->session->agent->userole
-                : '';
             if ($role_edit !== '1') {
                 $sieges_bloques = $this->m_siege_verrou->merge_into_bloques((int) $sub_heure, $sieges_bloques);
             }
@@ -2007,6 +2017,36 @@
             if (!is_array($sieges)) {
                 $raw = trim((string) $this->input->post('sieges_csv'));
                 $sieges = $raw !== '' ? explode(',', $raw) : null;
+            }
+            $role = isset($this->session->agent->userole) ? (string) $this->session->agent->userole : '';
+            // Non-admin : ignorer les sièges déjà vendus (no-show / libérer) — admin seul.
+            if ($role !== '1' && is_array($sieges) && $code !== '') {
+                $occupes = array();
+                foreach ($this->m_programme->sieges_occupes_programme($code) as $n) {
+                    $occupes[(int) $n] = true;
+                }
+                $filtered = array();
+                $hadOccupe = false;
+                foreach ($sieges as $n) {
+                    $n = (int) $n;
+                    if ($n <= 0) {
+                        continue;
+                    }
+                    if (!empty($occupes[$n])) {
+                        $hadOccupe = true;
+                        continue;
+                    }
+                    $filtered[] = $n;
+                }
+                if ($hadOccupe && empty($filtered)) {
+                    return $this->load->view('beagle/pages/_programme/json', array(
+                        'json' => array(
+                            'ok' => false,
+                            'error' => 'liberer_admin_seul',
+                        ),
+                    ));
+                }
+                $sieges = $filtered;
             }
             $by = isset($this->session->agent->username) ? $this->session->agent->username : null;
             $out = $this->m_programme_reconduction->declarer_sortie(
@@ -2848,6 +2888,10 @@
             $partsAxe = ($axe !== '' && strpos($axe, '-') !== false) ? explode('-', $axe, 2) : array('', '');
             $gaOd = isset($partsAxe[0]) ? trim((string) $partsAxe[0]) : '';
             $gdOd = isset($partsAxe[1]) ? trim((string) $partsAxe[1]) : '';
+            $idEscReprog = 0;
+            if ($mode_reprog) {
+                $idEscReprog = (int) $this->input->get('id_escale');
+            }
 
             // Reprog : ancrage = gare de report (?gare=). OD recherche = gare report → dest ticket.
             if ($mode_reprog && $gareidentif !== null && $gareidentif !== '') {
@@ -2856,6 +2900,53 @@
                 $gareidentif = $gaOd !== '' ? $this->m_programme->normalize_gareidentif($gaOd) : null;
             }
             $sgFilterPayload = $mode_reprog ? null : $sg;
+
+            // Reprog escale : chercher la ligne parent (OUAHIGOUYA-BAMAKO), jamais l'OD escale inactive.
+            if ($mode_reprog && $idEscReprog > 0) {
+                if (!isset($this->m_programme)) {
+                    $this->load->model('Programme_model', 'm_programme');
+                }
+                $escParent = $this->_verifchemins_escale_parent($idEscReprog);
+                if ($escParent) {
+                    $parentNom = trim((string) $escParent->nom_ligne);
+                    $codeEsc = trim((string) $escParent->code_gadest);
+                    $gdParent = trim((string) $escParent->gadest_lg);
+                    if ($parentNom !== '') {
+                        $altsEsc = array();
+                        if ($nom !== '') {
+                            $altsEsc = $this->m_programme->axes_par_nom_ligne(
+                                $nom,
+                                $ekey,
+                                $gaOd !== '' ? $gaOd : null,
+                                null
+                            );
+                            if (empty($altsEsc)) {
+                                $altsEsc = $this->m_programme->axes_par_nom_ligne($nom, $ekey);
+                            }
+                        }
+                        if ($nom === '' || empty($altsEsc)) {
+                            // OD report → terminus parent (OUAHIGOUYA-BAMAKO),
+                            // pas la ligne dernière jambe (BOBO-BAMAKO).
+                            $odEsc = $this->m_programme->od_metier_globale(
+                                $gaOd,
+                                $gdParent !== '' ? $gdParent : '',
+                                $ekey,
+                                null,
+                                $parentNom
+                            );
+                            $odNom = isset($odEsc['nom_ligne']) ? trim((string) $odEsc['nom_ligne']) : '';
+                            if ($odNom !== '') {
+                                $nom = $odNom;
+                            } else {
+                                $nom = $parentNom;
+                            }
+                        }
+                    }
+                    if ($gdOd !== '' && $codeEsc !== '' && strcasecmp($gdOd, $codeEsc) === 0 && $gdParent !== '') {
+                        $gdOd = $gdParent;
+                    }
+                }
+            }
 
             // Reprog : par nom de ligne (toutes compagnies / codes dest).
             // Sans nom_ligne : uniquement chemins programmes de la gare d'opération (pas graphe multi-cie).
@@ -2946,6 +3037,7 @@
                 'nom_ligne' => $nom !== '' ? $nom : null,
                 'axes_nom_ligne' => $axesSearch,
                 'gare_report' => $gareidentif,
+                'id_escale' => $idEscReprog > 0 ? $idEscReprog : null,
                 'has_direct' => $hasAnyDirectNom ? true : false,
                 'dual_choice' => ($mode_reprog && $force_transit) ? true : false,
             );
@@ -3085,26 +3177,79 @@
             if ($mode_reprog && !empty($hasAnyDirectNom) && !$force_transit) {
                 $skipProgMerge = true;
             }
-            if (!$skipProgMerge && $gaOperation !== '' && $gdOd !== '') {
+            $destCodesMerge = array();
+            if ($mode_reprog && !empty($axesSearch)) {
+                foreach ($axesSearch as $axMerge) {
+                    $axMerge = trim((string) $axMerge);
+                    if ($axMerge === '' || strpos($axMerge, '-') === false) {
+                        continue;
+                    }
+                    $pMerge = explode('-', $axMerge, 2);
+                    $gdMerge = isset($pMerge[1]) ? trim((string) $pMerge[1]) : '';
+                    if ($gdMerge !== '' && !in_array($gdMerge, $destCodesMerge, true)) {
+                        $destCodesMerge[] = $gdMerge;
+                    }
+                }
+            }
+            if (empty($destCodesMerge) && $gdOd !== '') {
+                $destCodesMerge[] = $gdOd;
+            }
+            if (!$skipProgMerge && $gaOperation !== '' && !empty($destCodesMerge)) {
                 $this->load->library('chemins_programmes_vente');
-                $cheminsProg = $this->chemins_programmes_vente->chemins(
-                    $ekey,
-                    $gaOperation,
-                    $gdOd,
-                    $date,
-                    array(
-                        'heure' => ($heure_label !== null && $heure_label !== '') ? $heure_label : '',
-                        'horizon' => 3,
-                        'limit' => 12,
-                    )
-                );
-                $payload['chemins'] = $this->chemins_programmes_vente->merge_et_prioriser(
-                    $cheminsProg,
-                    isset($payload['chemins']) && is_array($payload['chemins']) ? $payload['chemins'] : array(),
-                    $gaOperation,
-                    $gdOd,
-                    $date
-                );
+                $grapheChemins = isset($payload['chemins']) && is_array($payload['chemins'])
+                    ? $payload['chemins']
+                    : array();
+                $accChemins = array();
+                $seenMerge = array();
+                $cheminsProgCount = 0;
+                foreach ($destCodesMerge as $gdTry) {
+                    $cheminsProg = $this->chemins_programmes_vente->chemins(
+                        $ekey,
+                        $gaOperation,
+                        $gdTry,
+                        $date,
+                        array(
+                            'heure' => ($heure_label !== null && $heure_label !== '') ? $heure_label : '',
+                            'horizon' => 3,
+                            'limit' => 12,
+                        )
+                    );
+                    $cheminsProgCount += count($cheminsProg);
+                    $mergedOne = $this->chemins_programmes_vente->merge_et_prioriser(
+                        $cheminsProg,
+                        $grapheChemins,
+                        $gaOperation,
+                        $gdTry,
+                        $date
+                    );
+                    foreach ($mergedOne as $ch) {
+                        $sigM = '';
+                        if (!empty($ch['codes']) && is_array($ch['codes'])) {
+                            $sigM = implode('>', $ch['codes']);
+                        } elseif (!empty($ch['etapes']) && is_array($ch['etapes'])) {
+                            $partsM = array();
+                            foreach ($ch['etapes'] as $etM) {
+                                if (is_object($etM) && !empty($etM->code_itineraires)) {
+                                    $partsM[] = (string) $etM->code_itineraires;
+                                } elseif (is_array($etM) && !empty($etM['code_itineraires'])) {
+                                    $partsM[] = (string) $etM['code_itineraires'];
+                                }
+                            }
+                            $sigM = implode('>', $partsM);
+                        }
+                        if ($sigM !== '' && isset($seenMerge[$sigM])) {
+                            continue;
+                        }
+                        if ($sigM !== '') {
+                            $seenMerge[$sigM] = true;
+                        }
+                        $accChemins[] = $ch;
+                    }
+                }
+                if ($mode_reprog && $idEscReprog > 0) {
+                    $accChemins = $this->_verifchemins_filter_chemins_escale($accChemins, $idEscReprog);
+                }
+                $payload['chemins'] = $accChemins;
                 if (!empty($payload['chemins'])) {
                     $payload['multi'] = count($payload['chemins']) > 1
                         || (isset($payload['chemins'][0]['nb_jambes']) && (int) $payload['chemins'][0]['nb_jambes'] >= 2);
@@ -3117,8 +3262,9 @@
                     if (!isset($payload['meta']) || !is_array($payload['meta'])) {
                         $payload['meta'] = array();
                     }
-                    $payload['meta']['chemins_programmes'] = count($cheminsProg);
+                    $payload['meta']['chemins_programmes'] = $cheminsProgCount;
                     $payload['meta']['gare_operation'] = $gaOperation;
+                    $payload['meta']['dest_codes'] = $destCodesMerge;
                     $payload['meta']['ranking'] = 'hub_lie>programmes>programmes_aval>graphe>declaratif';
                 }
             }
@@ -3151,6 +3297,87 @@
                 }
             }
 
+            return $out;
+        }
+
+        /**
+         * Ligne parent d'une escale vendue (terminus réel, pas le code d'arrêt).
+         *
+         * @param int $id_escale
+         * @return object|null
+         */
+        protected function _verifchemins_escale_parent($id_escale)
+        {
+            $id = (int) $id_escale;
+            if ($id <= 0) {
+                return null;
+            }
+            return $this->db->query(
+                "SELECT ie.id_escale, ie.nom_escale, ie.code_gadest, ie.id_lignes,
+                        parent.nom_ligne, parent.gaexp_lg, parent.gadest_lg
+                 FROM itineraire_escales ie
+                 JOIN lignes parent ON parent.ident_ligne = ie.id_lignes
+                 WHERE ie.id_escale = ?
+                 LIMIT 1",
+                array($id)
+            )->row();
+        }
+
+        /**
+         * Dernière jambe : la ligne doit desservir l'escale (id, code ou nom, variantes _VIP).
+         *
+         * @param array[] $chemins
+         * @param int     $id_escale
+         * @return array[]
+         */
+        protected function _verifchemins_filter_chemins_escale($chemins, $id_escale)
+        {
+            $id = (int) $id_escale;
+            if ($id <= 0 || !is_array($chemins) || empty($chemins)) {
+                return is_array($chemins) ? $chemins : array();
+            }
+            if (!isset($this->m_programme)) {
+                $this->load->model('Programme_model', 'm_programme');
+            }
+            $matchSql = $this->m_programme->sql_escale_match_ligne($id);
+            $cache = array();
+            $out = array();
+            foreach ($chemins as $ch) {
+                if (!is_array($ch)) {
+                    continue;
+                }
+                $ets = isset($ch['etapes']) && is_array($ch['etapes']) ? $ch['etapes'] : array();
+                if (empty($ets) && !empty($ch['legs']) && is_array($ch['legs'])) {
+                    $ets = $ch['legs'];
+                }
+                if (empty($ets)) {
+                    continue;
+                }
+                $last = $ets[count($ets) - 1];
+                $lid = '';
+                if (is_object($last)) {
+                    $lid = trim((string) (!empty($last->code_itineraires) ? $last->code_itineraires
+                        : (!empty($last->ident_ligne) ? $last->ident_ligne
+                        : (!empty($last->ligne_id) ? $last->ligne_id : ''))));
+                } elseif (is_array($last)) {
+                    $lid = trim((string) (!empty($last['code_itineraires']) ? $last['code_itineraires']
+                        : (!empty($last['ident_ligne']) ? $last['ident_ligne']
+                        : (!empty($last['ligne_id']) ? $last['ligne_id'] : ''))));
+                }
+                if ($lid === '') {
+                    continue;
+                }
+                if (!array_key_exists($lid, $cache)) {
+                    $row = $this->db->query(
+                        "SELECT 1 AS ok FROM lignes lg WHERE lg.ident_ligne = ? AND {$matchSql} LIMIT 1",
+                        array($lid)
+                    )->row();
+                    $cache[$lid] = !empty($row);
+                }
+                if (!empty($cache[$lid])) {
+                    $out[] = $ch;
+                }
+            }
             return $out;
         }
 

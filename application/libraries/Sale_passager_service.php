@@ -727,7 +727,17 @@ class Sale_passager_service
         $data['id_escale_vente'] = $fields['id_escale_vente'];
         $data['code_gadest_vente'] = $fields['code_gadest_vente'];
         $data['nom_dest_vente'] = $fields['nom_dest_vente'];
-        if (isset($fields['prixvente']) && array_key_exists('prixvente', $data)) {
+        // Autre vente (chef / FI) : conserver le prix saisi, y compris 0 = gratuit.
+        // Vente guichet classique : le tarif catalogue de l'escale reste la référence.
+        $isAutreVenteFi = false;
+        if (isset($this->ci->router)
+            && strtolower((string) $this->ci->router->fetch_method()) === 'addpassagerfi'
+        ) {
+            $isAutreVenteFi = true;
+        } elseif ($this->is_fid_sale_request()) {
+            $isAutreVenteFi = true;
+        }
+        if (!$isAutreVenteFi && isset($fields['prixvente']) && array_key_exists('prixvente', $data)) {
             $data['prixvente'] = $fields['prixvente'];
         }
         // Escales sans quartier.

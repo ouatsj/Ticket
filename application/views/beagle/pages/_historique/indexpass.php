@@ -78,14 +78,14 @@
                             </td>
                             <td>
                                 
+                                    <? if ($this->session->agent->userole === '1'): ?>
                                     <a class="icon" title="ANNULER SIEGE"
                                         href="<?= site_url('Historique_Passagers/sup/' . $this->session->company->ekey . '/' . $item->code_passager.'/'.$item->code_ticket.'/'.$conex->roleattribut.'/'.$bus_stop->idengare.'/'.$bus_stop->idsousgare); ?>">
                                         <i class="fas fa-trash-alt text-warning"></i>
                                     </a>&nbsp;
-                                    <? if ($this->session->agent->userole === '1'): ?>
-   
                                         <a class="icon" title="SUPPRIMER TICKET"
-                                            href="<?= site_url('Historique_Passagers/supprimerticket/' . $this->session->company->ekey . '/' . $item->code_passager.'/'.$item->code_ticket.'/'.$conex->roleattribut.'/'.$bus_stop->idengare.'/'.$bus_stop->idsousgare.'/'.$item->codeticket); ?>">
+                                            href="<?= site_url('Historique_Passagers/supprimerticket/' . $this->session->company->ekey . '/' . $item->code_passager.'/'.$item->code_ticket.'/'.$conex->roleattribut.'/'.$bus_stop->idengare.'/'.$bus_stop->idsousgare.'/'.$item->codeticket); ?>"
+                                            onclick="return confirm('Supprimer intégralement ce ticket et toutes ses jambes ?');">
                                             <i class="fas fa-trash-alt text-danger"></i>
                                         </a>&nbsp;
                                     <?endif;?>

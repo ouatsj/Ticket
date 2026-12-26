@@ -303,20 +303,29 @@
             if (!isset($CI->sale_svc)) {
                 $CI->load->library('sale_passager_service', null, 'sale_svc');
             }
-            if (isset($CI->sale_svc) && method_exists($CI->sale_svc, 'enrich_passager_escale')) {
-                $data = $CI->sale_svc->enrich_passager_escale($data);
-            }
-            $isEscaleSale = !empty($data['id_escale_vente']);
-
-            $needsSiegeGuard = !empty($data['code_pro']) && !empty($data['num_siege_categorie']);
-            $ticketPre = isset($data['code_ticket']) ? (string) $data['code_ticket'] : '';
-            $isReservation = ($ticketPre === 'R');
 
             // addpassagerfi = canal AUTRES VENTE (prix saisi au guichet).
             // Ne jamais écraser par le tarif catalogue, même si sales_price_controls
             // est désactivé (cas prod : ticket.rakietabus.com).
             $isAddpassagerfi = isset($CI->router)
                 && strtolower((string) $CI->router->fetch_method()) === 'addpassagerfi';
+            // Capturer le prix saisi avant l'enrichissement escale (qui, hors FI,
+            // peut encore poser le tarif catalogue).
+            $fiPrixSaisi = ($isAddpassagerfi && array_key_exists('prixvente', $data))
+                ? $data['prixvente']
+                : null;
+
+            if (isset($CI->sale_svc) && method_exists($CI->sale_svc, 'enrich_passager_escale')) {
+                $data = $CI->sale_svc->enrich_passager_escale($data);
+            }
+            if ($isAddpassagerfi && $fiPrixSaisi !== null) {
+                $data['prixvente'] = $fiPrixSaisi;
+            }
+            $isEscaleSale = !empty($data['id_escale_vente']);
+
+            $needsSiegeGuard = !empty($data['code_pro']) && !empty($data['num_siege_categorie']);
+            $ticketPre = isset($data['code_ticket']) ? (string) $data['code_ticket'] : '';
+            $isReservation = ($ticketPre === 'R');
 
             if ($isAddpassagerfi && array_key_exists('prixvente', $data)) {
                 $rawPrice = $data['prixvente'];
@@ -642,6 +651,131 @@
         {
             $multiClause = array('code_passager' => $id, 'code_ticket' => $idtick);
             return $this->db->where($multiClause)->delete($this->table);
+        }
+
+        /**
+         * Codes passager du même voyage multi-jambes (tamponcodtr), sinon le code seul.
+         *
+         * @param string $code_passager
+         * @return string[]
+         */
+        public function codes_jambes_voyage($code_passager)
+        {
+            $code = trim((string) $code_passager);
+            if ($code === '') {
+                return array();
+            }
+            $row = $this->db->query(
+                "SELECT TRIM(IFNULL(tamponcodtr, '')) AS tr
+                 FROM tamponcode WHERE tamponcod = ? LIMIT 1",
+                array($code)
+            )->row();
+            $tr = ($row && isset($row->tr)) ? trim((string) $row->tr) : '';
+            if ($tr === '') {
+                return array($code);
+            }
+            $rows = $this->db->query(
+                "SELECT tamponcod FROM tamponcode
+                 WHERE tamponcodtr = ?
+                 ORDER BY tamponcod ASC",
+                array($tr)
+            )->result();
+            $out = array();
+            foreach ($rows as $r) {
+                $c = isset($r->tamponcod) ? trim((string) $r->tamponcod) : '';
+                if ($c !== '') {
+                    $out[$c] = $c;
+                }
+            }
+            if (empty($out)) {
+                $out[$code] = $code;
+            }
+            return array_values($out);
+        }
+
+        /**
+         * Libère le n° de siège (NULL) sur toutes les jambes du voyage.
+         * Ne supprime pas le ticket.
+         *
+         * @return array{ok:bool,error?:string,codes?:string[],affected?:int}
+         */
+        public function liberer_siege_voyage($code_passager, $code_ticket = null)
+        {
+            $code = trim((string) $code_passager);
+            if ($code === '') {
+                return array('ok' => false, 'error' => 'code_manquant');
+            }
+            if ($code_ticket !== null && trim((string) $code_ticket) !== '') {
+                $exists = $this->db->query(
+                    "SELECT code_passager FROM passager
+                     WHERE code_passager = ? AND code_ticket = ? LIMIT 1",
+                    array($code, trim((string) $code_ticket))
+                )->row();
+                if (!$exists) {
+                    return array('ok' => false, 'error' => 'ticket_introuvable');
+                }
+            }
+            $codes = $this->codes_jambes_voyage($code);
+            if (empty($codes)) {
+                return array('ok' => false, 'error' => 'ticket_introuvable');
+            }
+            $esc = array();
+            foreach ($codes as $c) {
+                $esc[] = $this->db->escape($c);
+            }
+            $this->db->query(
+                "UPDATE passager
+                 SET num_siege_categorie = NULL
+                 WHERE code_passager IN (" . implode(',', $esc) . ")
+                   AND actif_pas = 0"
+            );
+            return array(
+                'ok' => true,
+                'codes' => $codes,
+                'affected' => (int) $this->db->affected_rows(),
+            );
+        }
+
+        /**
+         * Suppression intégrale d'un ticket et de toutes ses jambes (passager + tampon).
+         *
+         * @return array{ok:bool,error?:string,codes?:string[],deleted?:int}
+         */
+        public function supprimer_ticket_voyage($code_passager, $code_ticket = null)
+        {
+            $code = trim((string) $code_passager);
+            if ($code === '') {
+                return array('ok' => false, 'error' => 'code_manquant');
+            }
+            if ($code_ticket !== null && trim((string) $code_ticket) !== '') {
+                $exists = $this->db->query(
+                    "SELECT code_passager FROM passager
+                     WHERE code_passager = ? AND code_ticket = ? LIMIT 1",
+                    array($code, trim((string) $code_ticket))
+                )->row();
+                if (!$exists) {
+                    return array('ok' => false, 'error' => 'ticket_introuvable');
+                }
+            }
+            $codes = $this->codes_jambes_voyage($code);
+            if (empty($codes)) {
+                return array('ok' => false, 'error' => 'ticket_introuvable');
+            }
+            $esc = array();
+            foreach ($codes as $c) {
+                $esc[] = $this->db->escape($c);
+            }
+            $in = implode(',', $esc);
+            $this->db->trans_begin();
+            $this->db->query("DELETE FROM passager WHERE code_passager IN ({$in})");
+            $deleted = (int) $this->db->affected_rows();
+            $this->db->query("DELETE FROM tamponcode WHERE tamponcod IN ({$in})");
+            if ($this->db->trans_status() === FALSE) {
+                $this->db->trans_rollback();
+                return array('ok' => false, 'error' => 'echec_suppression');
+            }
+            $this->db->trans_commit();
+            return array('ok' => true, 'codes' => $codes, 'deleted' => $deleted);
         }
 
         public function get($cid, $p_id, $tf, $t = FALSE)

@@ -590,6 +590,7 @@ class Chemins_programmes_vente
                 lg.ident_ligne, lg.nom_ligne, lg.gaexp_lg, lg.gadest_lg,
                 ga.id_villega AS hub_ville,
                 ga.id_compaga, ca.nom_compagnie AS nom_compagnie_arrivee,
+                ex.nom_gaep, ga.nom_gadest,
                 MIN(pr.date_progr) AS date_progr_min,
                 MIN(h.heure) AS heure_min
              FROM programme pr
@@ -610,7 +611,8 @@ class Chemins_programmes_vente
                AND ga.id_villega <> ?
                {$heureSql}
              GROUP BY lg.ident_ligne, lg.nom_ligne, lg.gaexp_lg, lg.gadest_lg,
-                      ga.id_villega, ga.id_compaga, ca.nom_compagnie
+                      ga.id_villega, ga.id_compaga, ca.nom_compagnie,
+                      ex.nom_gaep, ga.nom_gadest
              ORDER BY
                (MIN(pr.date_progr) = ?) DESC,
                lg.nom_ligne ASC
@@ -643,7 +645,9 @@ class Chemins_programmes_vente
                 "SELECT DISTINCT
                     lg.ident_ligne, lg.nom_ligne, lg.gaexp_lg, lg.gadest_lg,
                     ga.id_compaga, ca.nom_compagnie AS nom_compagnie_arrivee,
-                    MIN(pr.date_progr) AS date_progr_min
+                    ex.nom_gaep, ga.nom_gadest,
+                    MIN(pr.date_progr) AS date_progr_min,
+                    MIN(h.heure) AS heure_min
                  FROM programme pr
                  JOIN ligne_heure lh ON pr.id_heur = lh.id_ligneheure
                  JOIN lignes lg ON lh.ligne_id = lg.ident_ligne
@@ -660,7 +664,8 @@ class Chemins_programmes_vente
                    AND ex.id_villegd = ?
                    AND ga.id_villega = ?
                  GROUP BY lg.ident_ligne, lg.nom_ligne, lg.gaexp_lg, lg.gadest_lg,
-                          ga.id_compaga, ca.nom_compagnie
+                          ga.id_compaga, ca.nom_compagnie,
+                          ex.nom_gaep, ga.nom_gadest
                  ORDER BY
                    (lg.gadest_lg = ?) DESC,
                    (MIN(pr.date_progr) >= ?) DESC,
@@ -714,6 +719,13 @@ class Chemins_programmes_vente
         $nom = trim((string) $row->nom_ligne);
         $ga = trim((string) $row->gaexp_lg);
         $gd = trim((string) $row->gadest_lg);
+        $date = trim((string) $dateProgr);
+        if ($date === '' && !empty($row->date_progr)) {
+            $date = substr((string) $row->date_progr, 0, 10);
+        }
+        if ($date === '' && !empty($row->date_progr_min)) {
+            $date = substr((string) $row->date_progr_min, 0, 10);
+        }
         $out = array(
             'nom_ligne' => $nom,
             'nom_itineraires' => $nom,
@@ -724,7 +736,8 @@ class Chemins_programmes_vente
             'code_gaexp' => $ga,
             'gadest_lg' => $gd,
             'code_gadest' => $gd,
-            '_graphe_date_progr' => $dateProgr,
+            '_graphe_date_progr' => $date,
+            'date_progr' => $date,
         );
         if (isset($row->id_compaga) && $row->id_compaga !== '' && $row->id_compaga !== null) {
             $out['id_compaga'] = (string) $row->id_compaga;
@@ -735,7 +748,122 @@ class Chemins_programmes_vente
         } elseif (!empty($row->nom_compagnie)) {
             $out['nom_compagnie'] = (string) $row->nom_compagnie;
         }
+
+        $heure = '';
+        if (!empty($row->heure)) {
+            $heure = trim((string) $row->heure);
+        } elseif (!empty($row->heure_min)) {
+            $heure = trim((string) $row->heure_min);
+        }
+        $codeProgr = !empty($row->code_progr) ? trim((string) $row->code_progr) : '';
+        $idLh = isset($row->id_ligneheure) ? (int) $row->id_ligneheure : 0;
+        if (($heure === '' || $codeProgr === '') && $id !== '' && $date !== '') {
+            $prog = $this->premier_programme_ligne($id, $date);
+            if ($prog) {
+                if ($heure === '' && !empty($prog->heure)) {
+                    $heure = trim((string) $prog->heure);
+                }
+                if ($codeProgr === '' && !empty($prog->code_progr)) {
+                    $codeProgr = trim((string) $prog->code_progr);
+                }
+                if ($idLh <= 0 && !empty($prog->id_ligneheure)) {
+                    $idLh = (int) $prog->id_ligneheure;
+                }
+            }
+        }
+        if ($heure !== '') {
+            $hh = substr($heure, 0, 8);
+            $out['heure'] = $hh;
+            $out['_graphe_heure'] = substr($hh, 0, 5);
+        }
+        if ($codeProgr !== '') {
+            $out['code_progr'] = $codeProgr;
+            $out['_graphe_code_progr'] = $codeProgr;
+        }
+        if ($idLh > 0) {
+            $out['id_ligneheure'] = $idLh;
+            $out['_id_ligneheure'] = $idLh;
+        }
+
+        $nomDep = !empty($row->nom_gaep) ? trim((string) $row->nom_gaep) : $this->nom_gare_exp($ga);
+        $nomArr = !empty($row->nom_gadest) ? trim((string) $row->nom_gadest) : $this->nom_gare_dest($gd);
+        if ($nomDep !== '') {
+            $out['nom_gaep'] = $nomDep;
+            $out['depart_itine'] = $nomDep;
+        }
+        if ($nomArr !== '') {
+            $out['nom_gadest'] = $nomArr;
+            $out['arrive_itine'] = $nomArr;
+        }
         return $out;
+    }
+
+    /**
+     * Premier programme actif de la ligne à la date (heure + code pour le select reprog).
+     *
+     * @param string $ident_ligne
+     * @param string $dateProgr
+     * @return object|null
+     */
+    protected function premier_programme_ligne($ident_ligne, $dateProgr)
+    {
+        $ident = trim((string) $ident_ligne);
+        $date = trim((string) $dateProgr);
+        if ($ident === '' || $date === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+            return null;
+        }
+        return $this->CI->db->query(
+            "SELECT pr.code_progr, pr.date_progr, lh.id_ligneheure, h.heure
+             FROM programme pr
+             JOIN ligne_heure lh ON pr.id_heur = lh.id_ligneheure
+             JOIN heures h ON lh.heure_identif = h.id_heure
+             WHERE lh.ligne_id = ?
+               AND pr.date_progr = ?
+               AND pr.statut_prog = 'actif'
+               AND pr.actif_prog = 0
+               AND lh.actif_lh = 1
+               AND h.h_active = 1
+             ORDER BY h.heure ASC
+             LIMIT 1",
+            array($ident, $date)
+        )->row();
+    }
+
+    /** @var array<string,string> */
+    protected $nomGareExpCache = array();
+    /** @var array<string,string> */
+    protected $nomGareDestCache = array();
+
+    protected function nom_gare_exp($code)
+    {
+        $code = trim((string) $code);
+        if ($code === '') {
+            return '';
+        }
+        if (!array_key_exists($code, $this->nomGareExpCache)) {
+            $row = $this->CI->db->query(
+                "SELECT nom_gaep FROM gare_exp WHERE code_gaexp = ? LIMIT 1",
+                array($code)
+            )->row();
+            $this->nomGareExpCache[$code] = $row ? trim((string) $row->nom_gaep) : '';
+        }
+        return $this->nomGareExpCache[$code];
+    }
+
+    protected function nom_gare_dest($code)
+    {
+        $code = trim((string) $code);
+        if ($code === '') {
+            return '';
+        }
+        if (!array_key_exists($code, $this->nomGareDestCache)) {
+            $row = $this->CI->db->query(
+                "SELECT nom_gadest FROM gare_dest WHERE code_gadest = ? LIMIT 1",
+                array($code)
+            )->row();
+            $this->nomGareDestCache[$code] = $row ? trim((string) $row->nom_gadest) : '';
+        }
+        return $this->nomGareDestCache[$code];
     }
 
     /**
@@ -842,11 +970,14 @@ class Chemins_programmes_vente
             }
             $row = $this->CI->db->query(
                 "SELECT lg.ident_ligne, lg.nom_ligne, lg.gaexp_lg, lg.gadest_lg,
-                        MIN(pr.date_progr) AS date_progr_min
+                        pr.code_progr, pr.date_progr, lh.id_ligneheure, h.heure,
+                        ge.nom_gaep, ga.nom_gadest, ga.id_compaga
                  FROM programme pr
                  JOIN ligne_heure lh ON pr.id_heur = lh.id_ligneheure
                  JOIN lignes lg ON lh.ligne_id = lg.ident_ligne
                  JOIN heures h ON lh.heure_identif = h.id_heure
+                 JOIN gare_exp ge ON lg.gaexp_lg = ge.code_gaexp
+                 JOIN gare_dest ga ON lg.gadest_lg = ga.code_gadest
                  WHERE pr.date_progr IN ({$datePlaceholders})
                    AND pr.actif_prog = 0
                    AND pr.statut_prog = 'actif'
@@ -855,10 +986,10 @@ class Chemins_programmes_vente
                    AND h.h_active = 1
                    AND lg.ident_ligne = ?
                    {$heureSql}
-                 GROUP BY lg.ident_ligne, lg.nom_ligne, lg.gaexp_lg, lg.gadest_lg
                  ORDER BY
-                   (MIN(pr.date_progr) >= ?) DESC,
-                   MIN(pr.date_progr) ASC
+                   (pr.date_progr >= ?) DESC,
+                   pr.date_progr ASC,
+                   h.heure ASC
                  LIMIT 1",
                 array_merge($params, $heureParams, array($dateCursor))
             )->row();
@@ -866,11 +997,14 @@ class Chemins_programmes_vente
                 // Élargir heure 1ʳᵉ jambe.
                 $row = $this->CI->db->query(
                     "SELECT lg.ident_ligne, lg.nom_ligne, lg.gaexp_lg, lg.gadest_lg,
-                            MIN(pr.date_progr) AS date_progr_min
+                            pr.code_progr, pr.date_progr, lh.id_ligneheure, h.heure,
+                            ge.nom_gaep, ga.nom_gadest, ga.id_compaga
                      FROM programme pr
                      JOIN ligne_heure lh ON pr.id_heur = lh.id_ligneheure
                      JOIN lignes lg ON lh.ligne_id = lg.ident_ligne
                      JOIN heures h ON lh.heure_identif = h.id_heure
+                     JOIN gare_exp ge ON lg.gaexp_lg = ge.code_gaexp
+                     JOIN gare_dest ga ON lg.gadest_lg = ga.code_gadest
                      WHERE pr.date_progr IN ({$datePlaceholders})
                        AND pr.actif_prog = 0
                        AND pr.statut_prog = 'actif'
@@ -878,10 +1012,10 @@ class Chemins_programmes_vente
                        AND IFNULL(lg.actif_lg, 1) = 1
                        AND h.h_active = 1
                        AND lg.ident_ligne = ?
-                     GROUP BY lg.ident_ligne, lg.nom_ligne, lg.gaexp_lg, lg.gadest_lg
                      ORDER BY
-                       (MIN(pr.date_progr) >= ?) DESC,
-                       MIN(pr.date_progr) ASC
+                       (pr.date_progr >= ?) DESC,
+                       pr.date_progr ASC,
+                       h.heure ASC
                      LIMIT 1",
                     array_merge($params, array($dateCursor))
                 )->row();
@@ -889,7 +1023,12 @@ class Chemins_programmes_vente
             if (!$row) {
                 return array(); // composition incomplète : pas de chemin aval
             }
-            $dProg = substr((string) $row->date_progr_min, 0, 10);
+            $dProg = '';
+            if (!empty($row->date_progr)) {
+                $dProg = substr((string) $row->date_progr, 0, 10);
+            } elseif (!empty($row->date_progr_min)) {
+                $dProg = substr((string) $row->date_progr_min, 0, 10);
+            }
             if ($dProg === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $dProg)) {
                 $dProg = $dateCursor;
             }

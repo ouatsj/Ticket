@@ -373,11 +373,16 @@
             $(form.codeEsc).value = opt.getAttribute('data-code') || '';
             $(form.nomEsc).value = opt.getAttribute('data-nom') || '';
             var prix = opt.getAttribute('data-prix');
-            if (prix !== null && $(form.prix)) {
+            // Autre vente FI : le chef saisit le prix (0 = gratuit). Ne pas réécrire.
+            if (form.key !== 'fi' && prix !== null && $(form.prix)) {
                 $(form.prix).value = prix;
             }
             form.hideQuartier();
-            setHelp('Escale sélectionnée — prix ' + Number(prix).toLocaleString('fr-FR') + ' F (sans quartier). Pas d’aller-retour sur escale.', false);
+            if (form.key === 'fi') {
+                setHelp('Escale sélectionnée — saisissez le prix du ticket (0 = gratuit). Pas d’aller-retour sur escale.', false);
+            } else {
+                setHelp('Escale sélectionnée — prix ' + Number(prix).toLocaleString('fr-FR') + ' F (sans quartier). Pas d’aller-retour sur escale.', false);
+            }
             syncPrixAffiche();
         }
 
@@ -520,7 +525,7 @@
                     var sel = $(form.select);
                     if (sel && sel.value) {
                         var opt = sel.options[sel.selectedIndex];
-                        if (opt && opt.getAttribute('data-prix') && $(form.prix)) {
+                        if (form.key !== 'fi' && opt && opt.getAttribute('data-prix') && $(form.prix)) {
                             $(form.prix).value = opt.getAttribute('data-prix');
                         }
                     }
@@ -959,7 +964,8 @@
         if (nomEl) nomEl.value = opt.getAttribute('data-nom') || '';
         var prix = opt.getAttribute('data-prix');
         var prixEl = $(leg.prix);
-        if (prix !== null && prixEl) prixEl.value = prix;
+        // Correspondance FI : conserver le prix saisi (0 = gratuit).
+        if (leg.sfx !== 'fid' && prix !== null && prixEl) prixEl.value = prix;
         hideQuartierForEscale(leg);
     }
 

@@ -42,19 +42,18 @@ if (!isset($__conf_print_mode)) {
                                     href="<?= site_url('Historique_Passagers/printep_conf/' . $this->session->company->ekey . '/' . $item->tamponcod. '/' . $item->typetarif. '/' . $item->id_ligneheure.'/'. $bus_stop->idengare.'/'. $conex->roleattribut .'/'. $bus_stop->idsousgare); ?>">
                                     <i class="fas fa-print text-success"></i>
                                 </a>&nbsp;
-                                    <a class="icon" title="ANNULER SIEGE"
-                                        href="<?= site_url('Historique_Passagers/suprimeconf/' . $this->session->company->ekey . '/' .$item->code_passager.'/'.$item->code_ticket.'/'.$conex->roleattribut.'/'.$bus_stop->idengare.'/'.$bus_stop->idsousgare); ?>">
-                                        <i class="fas fa-trash-alt text-warning"></i>
-                                    </a>&nbsp;
-
                                     <a href="<?= "#?{$item->id_client_pass}&client={$item->prenom_client}"; ?>"
                                        class="md-trigger" data-modal="edit-conf-<?= $item->code_passager; ?>">
                                         <span class="fas fa-edit text-warning"></span>
                                     </a>
                                     <? if ($this->session->agent->userole === '1'): ?>
-
+                                    <a class="icon" title="ANNULER SIEGE"
+                                        href="<?= site_url('Historique_Passagers/suprimeconf/' . $this->session->company->ekey . '/' .$item->code_passager.'/'.$item->code_ticket.'/'.$conex->roleattribut.'/'.$bus_stop->idengare.'/'.$bus_stop->idsousgare); ?>">
+                                        <i class="fas fa-trash-alt text-warning"></i>
+                                    </a>&nbsp;
                                         <a class="icon" title="SUPPRIMER TICKET"
-                                            href="<?= site_url('Historique_Passagers/supprimerticketconf/' . $this->session->company->ekey . '/' . $item->code_passager.'/'.$item->code_ticket.'/'.$conex->roleattribut.'/'.$bus_stop->idengare.'/'.$bus_stop->idsousgare); ?>">
+                                            href="<?= site_url('Historique_Passagers/supprimerticketconf/' . $this->session->company->ekey . '/' . $item->code_passager.'/'.$item->code_ticket.'/'.$conex->roleattribut.'/'.$bus_stop->idengare.'/'.$bus_stop->idsousgare); ?>"
+                                            onclick="return confirm('Supprimer intégralement ce ticket et toutes ses jambes ?');">
                                             <i class="fas fa-trash-alt text-danger"></i>
                                         </a>&nbsp;
                                     <?endif;?>

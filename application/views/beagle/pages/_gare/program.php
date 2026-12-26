@@ -3252,6 +3252,7 @@ window.__PROG_CREATED_CODE = <?= json_encode((string) $__prog_created_code); ?>;
 (function () {
     var ekey = <?= json_encode($this->session->company->ekey); ?>;
     var base = <?= json_encode(rtrim(site_url('Programmes'), '/')); ?>;
+    var isAdminSortie = <?= json_encode(isset($this->session->agent->userole) && (string) $this->session->agent->userole === '1'); ?>;
     var modalEl = document.getElementById('modal-sortie');
     if (!modalEl) return;
 
@@ -3308,6 +3309,8 @@ window.__PROG_CREATED_CODE = <?= json_encode((string) $__prog_created_code); ?>;
             deja_sorti: 'La sortie de ce départ est déjà déclarée.',
             aucun_siege: 'Cochez au moins un siège à publier.',
             siege_indisponible: 'Un siège choisi n’est plus libre.',
+            liberer_admin_seul: 'Seul un administrateur peut libérer un siège déjà vendu (no-show).',
+            echec_liberation: 'Échec de la libération des sièges vendus.',
             echec_sortie: 'Impossible de déclarer la sortie.'
         };
         return map[code] || code || 'Erreur';
@@ -3341,9 +3344,15 @@ window.__PROG_CREATED_CODE = <?= json_encode((string) $__prog_created_code); ?>;
             var isOcc = !!occupes[String(n)];
             var isLibre = !!libres[String(n)];
             if (isOcc) {
-                html += '<div class="col-3 col-md-2 mb-1"><label style="font-weight:400;cursor:pointer;">'
-                    + '<input type="checkbox" class="js-sortie-siege js-sortie-noshow" value="' + n + '"> '
-                    + n + ' <small class="text-muted">vendu · libérer</small></label></div>';
+                if (isAdminSortie) {
+                    html += '<div class="col-3 col-md-2 mb-1"><label style="font-weight:400;cursor:pointer;">'
+                        + '<input type="checkbox" class="js-sortie-siege js-sortie-noshow" value="' + n + '"> '
+                        + n + ' <small class="text-muted">vendu · libérer</small></label></div>';
+                } else {
+                    html += '<div class="col-3 col-md-2 mb-1"><label style="font-weight:400;opacity:.65;">'
+                        + '<input type="checkbox" disabled> '
+                        + n + ' <small class="text-muted">vendu (admin seul)</small></label></div>';
+                }
             } else if (isLibre) {
                 html += '<div class="col-3 col-md-2 mb-1"><label style="font-weight:400;cursor:pointer;">'
                     + '<input type="checkbox" class="js-sortie-siege js-sortie-libre" value="' + n + '" checked> ' + n

@@ -146,17 +146,17 @@ if (!isset($__peut_repositionner)) { $__peut_repositionner = false; }
                                     data-title="Désactiver / réactiver le code ticket">
                                     <i class="fas fa-trash-alt text-danger"></i>
                                 </a>&nbsp;
+                                <? if ($this->session->agent->userole === '1'): ?>
                                 <a href="#" class="md-trigger motif-action"
                                     title="ANNULER SIEGE"
                                     data-modal="motif-action-0"
                                     data-action="<?= site_url('Historique_Passagers/suprime/' . $this->session->company->ekey . '/' . $item->code_passager.'/'.$item->code_ticket.'/'.$conex->roleattribut.'/'.$bus_stop->idengare.'/'.$bus_stop->idsousgare); ?>"
-                                    data-title="Annuler le siège du ticket">
+                                    data-title="Annuler le siège du ticket (toutes jambes)">
                                     <i class="fas fa-trash-alt text-warning"></i>
                                 </a>&nbsp;
-                                <? if ($this->session->agent->userole === '1'): ?>
-
                                     <a class="icon" title="SUPPRIMER TICKET"
-                                        href="<?= site_url('Historique_Passagers/supprimerticket/' . $this->session->company->ekey . '/' . $item->code_passager.'/'.$item->code_ticket.'/'.$conex->roleattribut.'/'.$bus_stop->idengare.'/'.$bus_stop->idsousgare); ?>">
+                                        href="<?= site_url('Historique_Passagers/supprimerticket/' . $this->session->company->ekey . '/' . $item->code_passager.'/'.$item->code_ticket.'/'.$conex->roleattribut.'/'.$bus_stop->idengare.'/'.$bus_stop->idsousgare); ?>"
+                                        onclick="return confirm('Supprimer intégralement ce ticket et toutes ses jambes ?');">
                                         <i class="fas fa-trash-alt text-danger"></i>
                                     </a>&nbsp;
                                 <?endif;?>

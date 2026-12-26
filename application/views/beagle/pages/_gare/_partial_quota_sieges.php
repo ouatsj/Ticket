@@ -3,10 +3,12 @@
 $categ_select_id = isset($categ_select_id) ? (string) $categ_select_id : '';
 $col_class = isset($col_class) ? (string) $col_class : 'col-sm-12';
 $quota_mode = isset($quota_mode) ? (string) $quota_mode : 'create';
-$quota_hint = ($quota_mode === 'edit')
-    ? 'Jaune = VENDU, orange = TAMPON, rouge = VERROUILLÉ (admin), gris = BLOQUÉ sur ce départ. Bleu = bloqué par la correspondance, à débloquer sur ce départ. Mention orange = bloqué sur l’autre tronçon, vendable ici.'
-    : 'Plage contiguë ; rouge = VERROUILLÉ admin (hors vente).';
 $is_admin_siege = isset($this->session->agent->userole) && (string) $this->session->agent->userole === '1';
+$quota_hint = ($quota_mode === 'edit')
+    ? ($is_admin_siege
+        ? 'Jaune = VENDU (admin : décocher pour libérer le n° — ticket conservé, multi-jambes inclus), orange = TAMPON, rouge = VERROUILLÉ, gris = BLOQUÉ.'
+        : 'Jaune = VENDU (seul l’admin peut libérer le n°), orange = TAMPON, rouge = VERROUILLÉ, gris = BLOQUÉ.')
+    : 'Plage contiguë ; rouge = VERROUILLÉ admin (hors vente).';
 ?>
 <div class="form-group <?= htmlspecialchars($col_class, ENT_QUOTES, 'UTF-8'); ?> js-quota-sieges-block"
      data-quota-mode="<?= htmlspecialchars($quota_mode, ENT_QUOTES, 'UTF-8'); ?>"

@@ -1626,11 +1626,13 @@
 
         /**
          * Libère des sièges vendus (passager conservé, num_siege_categorie = NULL).
-         * Appliqué sur tous les codes sièges partagés du départ.
+         * Appliqué sur les codes sièges partagés du départ + toutes les jambes
+         * multi (même tamponcodtr) des tickets concernés.
          * @param int[] $sieges
+         * @param bool  $manage_transaction false si déjà dans une transaction appelante
          * @return array{ok:bool,error?:string,liberes?:int[]}
          */
-        public function liberer_sieges_programme($code_progr, array $sieges)
+        public function liberer_sieges_programme($code_progr, array $sieges, $manage_transaction = true)
         {
             $code = trim((string) $code_progr);
             if ($code === '') {
@@ -1651,8 +1653,36 @@
                 $codes = array($code);
             }
             $in = $this->_sql_in_codes($codes);
+            $siegeList = array_values($norm);
+            $siegeIn = implode(',', array_map('intval', $siegeList));
+
+            // Passagers ciblés sur ce départ (pour étendre aux jambes multi).
+            $targets = $this->db->query(
+                "SELECT DISTINCT p.code_passager
+                 FROM passager p
+                 WHERE p.code_pro IN ({$in})
+                   AND p.num_siege_categorie IN ({$siegeIn})
+                   AND p.actif_pas = 0"
+            )->result();
+
+            $voyageCodes = array();
+            if (!isset($this->m_passager)) {
+                $this->load->model('Passager_model', 'm_passager');
+            }
+            foreach ($targets as $t) {
+                $cp = isset($t->code_passager) ? trim((string) $t->code_passager) : '';
+                if ($cp === '') {
+                    continue;
+                }
+                foreach ($this->m_passager->codes_jambes_voyage($cp) as $jc) {
+                    $voyageCodes[$jc] = $jc;
+                }
+            }
+
             $liberes = array();
-            $this->db->trans_begin();
+            if ($manage_transaction) {
+                $this->db->trans_begin();
+            }
             foreach ($norm as $n) {
                 $this->db->query(
                     "UPDATE passager
@@ -1666,11 +1696,27 @@
                     $liberes[] = (int) $n;
                 }
             }
-            if ($this->db->trans_status() === FALSE) {
-                $this->db->trans_rollback();
-                return array('ok' => false, 'error' => 'echec_liberation');
+            // Multi-jambes : détacher aussi les sièges des autres jambes du même voyage.
+            if (!empty($voyageCodes)) {
+                $vin = array();
+                foreach ($voyageCodes as $jc) {
+                    $vin[] = $this->db->escape($jc);
+                }
+                $this->db->query(
+                    "UPDATE passager
+                     SET num_siege_categorie = NULL
+                     WHERE code_passager IN (" . implode(',', $vin) . ")
+                       AND actif_pas = 0
+                       AND num_siege_categorie IS NOT NULL"
+                );
             }
-            $this->db->trans_commit();
+            if ($manage_transaction) {
+                if ($this->db->trans_status() === FALSE) {
+                    $this->db->trans_rollback();
+                    return array('ok' => false, 'error' => 'echec_liberation');
+                }
+                $this->db->trans_commit();
+            }
             // OK même si certains numéros n'étaient pas vendus (trou libre ignoré)
             return array('ok' => true, 'liberes' => $liberes);
         }

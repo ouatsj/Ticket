@@ -1311,17 +1311,42 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /**
-     * Ligne recherche transit : gare de REPORT → destination ticket (noms).
-     * Ex. Banfora + Ouaga → BANFORA-OUAGA (pas BOBO-OUAGA du billet d’origine).
+     * Ligne recherche transit : gare de REPORT → terminus parent (noms).
+     * L’escale n’est jamais une OD catalogue (OUAHIGOUYA-SIKASSO inactive).
+     * Ex. Banfora + Ouaga → BANFORA-OUAGA ; escale Sikasso → BANFORA-BAMAKO.
      */
     function __reprogNomLigneReportVersDest() {
+        var st = window.__reprogState;
         var reportNom = __reprogGareReportNom();
         var t = __reprogDestTargets();
-        var dest = t.escNom || t.destNom;
+        var ticketNom = String(st.nom_ligne || st.nomLigneOd || t.nomLigne || '').trim();
+        var originNom = __reprogStripCieSuffix(st.nom_gaep || '');
+        var dest = t.destNom || '';
+        var escNom = t.escNom || '';
+        // Ligne catalogue parent (jamais l’OD escale inactive OUAHIGOUYA-SIKASSO).
+        var parentNom = String(st.nomLigneOd || ticketNom || '').trim();
+        if (escNom && parentNom && parentNom.indexOf(escNom) !== -1 && dest) {
+            parentNom = (originNom || reportNom || '') ? ((originNom || reportNom) + '-' + dest) : parentNom;
+        }
+        // Même gare que le départ du ticket : conserver la ligne commerciale parent.
+        if (parentNom && reportNom && originNom && reportNom === originNom) {
+            return parentNom;
+        }
         if (reportNom && dest) {
             return reportNom + '-' + dest;
         }
-        return '';
+        return parentNom || ticketNom;
+    }
+
+    /** Query commune verifchemins reprog : ligne parent + escale éventuelle. */
+    function __reprogVerifcheminsQuery(nomLigne) {
+        var st = window.__reprogState;
+        var nom = String(nomLigne || __reprogNomLigneReportVersDest() || st.nom_ligne || '').trim();
+        var qs = 'reprog=1';
+        if (nom) qs += '&nom_ligne=' + encodeURIComponent(nom);
+        if (st.id_escale) qs += '&id_escale=' + encodeURIComponent(String(st.id_escale));
+        if (st.gid) qs += '&gare=' + encodeURIComponent(String(st.gid));
+        return qs;
     }
 
     // Alias historique
@@ -1452,11 +1477,7 @@ document.addEventListener('DOMContentLoaded', () => {
             + '/programmes/verifchemins/'
             + encodeURIComponent(axeSearch) + '/'
             + encodeURIComponent(dateYmd) + '/'
-            + '0/' + force + '?reprog=1'
-            + '&nom_ligne=' + encodeURIComponent(nomSearch);
-        if (st.gid) {
-            url += '&gare=' + encodeURIComponent(String(st.gid));
-        }
+            + '0/' + force + '?' + __reprogVerifcheminsQuery(nomSearch);
         var hh = __reprogHhmm(hhmm);
         if (hh) {
             url += '&heure=' + encodeURIComponent(hh);
@@ -2021,7 +2042,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
         var t = __reprogDestTargets();
-        var destNom = t.escNom || t.destNom || '';
+        // Itinéraire = terminus parent ; l’escale reste le libellé passager.
+        var destNom = t.destNom || t.escNom || '';
         var escNom = t.escNom || '';
         var reportNom = __reprogGareReportNom();
         var hh0 = __reprogEtapeHeureStr(leg0);
@@ -2307,17 +2329,37 @@ document.addEventListener('DOMContentLoaded', () => {
     function __reprogExpandHeuresViaHub(dateYmd, heuresRows, chemins) {
         var list = __reprogRowsArray(chemins).slice();
         var destOk = __reprogDestTargets();
-        var destNom = destOk.escNom || destOk.destNom || '';
+        // Expand vers le terminus parent (BAMAKO), pas vers l’escale (SIKASSO).
+        var destNom = destOk.destNom || destOk.escNom || '';
         var reportNom = __reprogGareReportNom();
 
-        // Hubs connus = arrivée 1ʳᵉ jambe des chemins 2+ déjà trouvés.
+        // Hubs connus = arrivée 1ʳᵉ jambe des chemins 2 jambes qui atteignent déjà la dest.
+        // Un 3 jambes (Ouaga→Bobo→Bamako) ne doit pas figer hub→Bobo : l’expand
+        // reconstruirait un trajet qui n’arrive pas au terminus et le filtre dest viderait les heures.
         var hubLeg2 = {}; // hubNom → etape leg2
+        function __reprogLeg2AtteintDest(leg2) {
+            if (!leg2) return false;
+            var lastNom = __reprogEtapeArrNom(leg2);
+            if (destOk.destNom && lastNom && lastNom === destOk.destNom) return true;
+            if (destOk.escNom && lastNom && lastNom === destOk.escNom) return true;
+            var ln = __reprogStripCieSuffix(leg2.nom_ligne || leg2.nom_itineraires || '');
+            if (ln && destOk.destNom && ln.slice(-(destOk.destNom.length + 1)) === '-' + destOk.destNom) {
+                return true;
+            }
+            if (ln && destOk.escNom && ln.slice(-(destOk.escNom.length + 1)) === '-' + destOk.escNom) {
+                return true;
+            }
+            return false;
+        }
         list.forEach(function (ch) {
             var et = __reprogNormalizeEtapes(ch.etapes || ch.legs);
-            if (et.length < 2 || !__reprogCheminAtteintDest(ch)) return;
+            if (et.length !== 2 || !__reprogCheminAtteintDest(ch)) return;
             var hub = __reprogEtapeArrNom(et[0])
                 || __reprogStripCieSuffix((String(et[0].nom_ligne || '').split('-')[1] || ''));
-            if (hub && !hubLeg2[hub]) hubLeg2[hub] = et[1];
+            if (!hub || !__reprogLeg2AtteintDest(et[1])) return;
+            if (!hubLeg2[hub] || !__reprogLeg2AtteintDest(hubLeg2[hub])) {
+                hubLeg2[hub] = et[1];
+            }
         });
 
         // Compléter les hubs depuis les lignes multi (ex. BANFORA-BOBO → hub BOBO).
@@ -2438,16 +2480,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
         var sgEl = document.querySelector('input[name="sousgareconnect"]');
         var sg = (sgEl && String(sgEl.value || '').trim() !== '') ? String(sgEl.value).trim() : '0';
+        var nomItin = __reprogNomLigneReportVersDest() || String(st.nom_ligne || '').trim();
         var url = window.location.origin + APP_ROOT
             + '/programmes/verifchemins/'
             + encodeURIComponent(axe) + '/'
             + encodeURIComponent(dateYmd) + '/'
-            + encodeURIComponent(sg) + '/1';
+            + encodeURIComponent(sg) + '/1?'
+            + __reprogVerifcheminsQuery(nomItin);
         if (hh) {
-            url += '?heure=' + encodeURIComponent(hh);
-        }
-        if (st.gid) {
-            url += (url.indexOf('?') === -1 ? '?' : '&') + 'gare=' + encodeURIComponent(String(st.gid));
+            url += '&heure=' + encodeURIComponent(hh);
         }
 
         __reprogXhrGet(url, function (payload) {
@@ -2528,7 +2569,7 @@ document.addEventListener('DOMContentLoaded', () => {
         var destNom = '';
         if (odOnly) {
             var t = __reprogDestTargets();
-            destNom = t.escNom || t.destNom || '';
+            destNom = t.destNom || t.escNom || '';
         }
         return __reprogRowsArray(rows).filter(function (row) {
             if (!row || !row.code_progr) return false;
@@ -2708,7 +2749,8 @@ document.addEventListener('DOMContentLoaded', () => {
             );
         }
 
-        // 1) Programmes gare report → dest + multi (ex. BANFORA-BOBO).
+        // 1) Programmes gare report → terminus parent + multi (ex. BANFORA-BOBO).
+        // Pas d’id_escale ici : la 1ʳᵉ jambe (OUAHIGOUYA-OUAGA) ne porte pas l’escale.
         var qs = [
             'nom_ligne=' + encodeURIComponent(nomReport),
             'date=' + encodeURIComponent(String(dateYmd || '').slice(0, 10)),
