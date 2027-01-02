@@ -642,9 +642,13 @@ function etat_filtre_lettres($colonne, $colonneDate, $cleCompagnie, $famille, $d
     return etat_lettre_sql($colonne, $colonneDate, $cleCompagnie, $famille, $dt1, $dt2, $regles, $ekey);
 }
 
-function etat_lettre_charger_regles()
+function etat_lettre_charger_regles($vider = false)
 {
     static $cache = null;
+    if ($vider) {
+        $cache = null;
+        return array();
+    }
     if ($cache !== null) {
         return $cache;
     }
@@ -1654,9 +1658,6 @@ function etat_lettre_enregistrer($ekey, $cle, $famille, $mois, array $lettres, $
         return false;
     }
     $depuis = $mois . '-01';
-    if ($depuis < date('Y-m-01')) {
-        return false;
-    }
     $CI = get_instance();
     $CI->db->query(
         'INSERT INTO etat_lettre_regle
@@ -1678,9 +1679,80 @@ function etat_lettre_enregistrer($ekey, $cle, $famille, $mois, array $lettres, $
     return true;
 }
 
+function etat_lettre_regle_commence($ekey, $cle, $famille, $mois)
+{
+    if (!etat_lettre_ensure() || !preg_match('/^\d{4}-\d{2}$/', (string) $mois)) {
+        return false;
+    }
+    $CI = get_instance();
+    $row = $CI->db->query(
+        'SELECT id FROM etat_lettre_regle
+         WHERE entreprise_ekey = ? AND cle_compagnie = ? AND famille = ? AND applicable_depuis = ?
+         LIMIT 1',
+        array((int) $ekey, trim((string) $cle), (string) $famille, $mois . '-01')
+    )->row();
+    return (bool) $row;
+}
+
+/**
+ * Après une règle posée sur un mois, les mois suivants déjà déclarés
+ * gardent les lettres qui étaient en vigueur. Le mois non déclaré qui suit
+ * reprend la nouvelle règle.
+ */
+function etat_lettre_preserver_mois_declares($ekey, $cle, $famille, $moisDebut, array $nouvelle, array $avantParMois, $acteur = null)
+{
+    $fin = date('Y-m', strtotime('+12 months'));
+    if ($moisDebut > $fin) {
+        $fin = $moisDebut;
+    }
+    $moisDeclares = array();
+    foreach (etat_lettre_mois_entre($moisDebut . '-01', $fin . '-01') as $mois) {
+        $debut = $mois . '-01';
+        $finMois = date('Y-m-t', strtotime($debut));
+        if (etat_declaration_deja($ekey, $cle, $famille, $debut, $finMois)) {
+            $moisDeclares[$mois] = true;
+        }
+    }
+    $pinPose = false;
+    foreach (etat_lettre_mois_entre(date('Y-m-d', strtotime($moisDebut . '-01 +1 month')), $fin . '-01') as $mois) {
+        $declare = !empty($moisDeclares[$mois]);
+        $dejaUneRegle = etat_lettre_regle_commence($ekey, $cle, $famille, $mois);
+        if ($declare) {
+            if (!$dejaUneRegle && isset($avantParMois[$mois])) {
+                $avant = $avantParMois[$mois];
+                etat_lettre_enregistrer(
+                    $ekey,
+                    $cle,
+                    $famille,
+                    $mois,
+                    isset($avant['lettres']) ? $avant['lettres'] : array(),
+                    !empty($avant['toutes']),
+                    $acteur
+                );
+                $pinPose = true;
+            } else {
+                $pinPose = false;
+            }
+            continue;
+        }
+        if ($pinPose && !$dejaUneRegle) {
+            etat_lettre_enregistrer(
+                $ekey,
+                $cle,
+                $famille,
+                $mois,
+                isset($nouvelle['lettres']) ? $nouvelle['lettres'] : array(),
+                !empty($nouvelle['toutes']),
+                $acteur
+            );
+        }
+        $pinPose = false;
+    }
+}
+
 function etat_lettre_vider_cache()
 {
-    // Le cache statique de etat_lettre_charger_regles() vit le temps de la requête.
+    etat_lettre_charger_regles(true);
 }
 
 /**

@@ -75,16 +75,19 @@ class Param_lettres extends MY_Controller
         $this->property['compagnies'] = $compagnies;
         $this->property['cle'] = $cle;
         $this->property['familles'] = etat_lettre_familles();
-        $this->property['mois_min'] = date('Y-m');
-        $this->property['mois'] = date('Y-m');
+        $mois = trim((string) $this->input->get('mois'));
+        if (!preg_match('/^\d{4}-\d{2}$/', $mois)) {
+            $mois = date('Y-m');
+        }
+        $this->property['mois'] = $mois;
         $this->property['effectives'] = array();
         $this->property['declarees'] = array();
         $ekey = (int) $this->company->ekey;
         if ($cle !== '') {
-            $jour = date('Y-m-01');
+            $jour = $mois . '-01';
+            $fin = date('Y-m-t', strtotime($jour));
             foreach (etat_lettre_familles() as $famille => $libelle) {
                 $this->property['effectives'][$famille] = etat_lettre_effective($cle, $famille, $jour, $ekey);
-                $fin = date('Y-m-t');
                 $this->property['declarees'][$famille] = etat_declaration_deja($ekey, $cle, $famille, $jour, $fin);
             }
         }
@@ -108,9 +111,9 @@ class Param_lettres extends MY_Controller
         $compagnies = $this->_compagnies();
         $cle = $this->_cle_autorisee($this->input->post('cle'), $compagnies);
         $mois = trim((string) $this->input->post('mois'));
-        $redir = 'param_lettres/' . $ckey . '?cle=' . rawurlencode($cle);
-        if ($cle === '' || !preg_match('/^\d{4}-\d{2}$/', $mois) || $mois < date('Y-m')) {
-            redirect($redir . '&erreur=' . rawurlencode('Compagnie ou mois invalide. Le mois doit être le mois en cours ou un mois à venir.'));
+        $redir = 'param_lettres/' . $ckey . '?cle=' . rawurlencode($cle) . '&mois=' . rawurlencode($mois);
+        if ($cle === '' || !preg_match('/^\d{4}-\d{2}$/', $mois)) {
+            redirect($redir . '&erreur=' . rawurlencode('Compagnie ou mois invalide.'));
             return;
         }
 
@@ -150,7 +153,25 @@ class Param_lettres extends MY_Controller
                 redirect($redir . '&erreur=' . rawurlencode('Chaque famille doit avoir au moins une lettre, ou « toutes les lettres ».'));
                 return;
             }
+            $avantParMois = array();
+            $finControle = date('Y-m', strtotime('+12 months'));
+            if ($mois < $finControle) {
+                foreach (etat_lettre_mois_entre($mois . '-01', $finControle . '-01') as $moisVu) {
+                    $avantParMois[$moisVu] = etat_lettre_effective($cle, $famille, $moisVu . '-01', $ekey);
+                }
+            }
             if (etat_lettre_enregistrer($ekey, $cle, $famille, $mois, $lettres, $toutes, $acteur)) {
+                if ($mois < $finControle) {
+                    etat_lettre_preserver_mois_declares(
+                        $ekey,
+                        $cle,
+                        $famille,
+                        $mois,
+                        array('lettres' => $lettres, 'toutes' => $toutes),
+                        $avantParMois,
+                        $acteur
+                    );
+                }
                 $ok++;
             }
         }

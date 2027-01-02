@@ -5,7 +5,6 @@ $familles = isset($familles) ? $familles : array();
 $effectives = isset($effectives) ? $effectives : array();
 $declarees = isset($declarees) ? $declarees : array();
 $mois = isset($mois) ? $mois : date('Y-m');
-$moisMin = isset($mois_min) ? $mois_min : date('Y-m');
 $ckey = $this->session->company->ekey;
 $lettresPossibles = array('A', 'B', 'C', 'D', 'E');
 ?>
@@ -16,7 +15,8 @@ $lettresPossibles = array('A', 'B', 'C', 'D', 'E');
             <div class="card-body">
                 <p class="text-muted">
                     Le réglage s'applique à la compagnie choisie, à partir du mois indiqué.
-                    Les mois déjà passés et les mois déjà déclarés ne changent pas.
+                    Un mois déjà passé peut être réglé s'il n'est pas encore déclaré.
+                    Un mois déjà déclaré ne change pas.
                     Les états globaux, les récapitulatifs globaux et les listes globales restent sur toutes les lettres.
                     Déclarer continue de lire les tampons déjà posés.
                 </p>
@@ -34,7 +34,7 @@ $lettresPossibles = array('A', 'B', 'C', 'D', 'E');
                     <div class="form-group">
                         <label for="cle_vue">Compagnie</label>
                         <select class="form-control" id="cle_vue"
-                                onchange="window.location = '<?= site_url('param_lettres/' . $ckey); ?>?cle=' + encodeURIComponent(this.value);">
+                                onchange="window.location = '<?= site_url('param_lettres/' . $ckey); ?>?cle=' + encodeURIComponent(this.value) + '&amp;mois=' + encodeURIComponent(document.getElementById('mois') ? document.getElementById('mois').value : '');">
                             <?php foreach ($compagnies as $c): ?>
                                 <option value="<?= htmlspecialchars($c->cle_compagnie); ?>"
                                     <?= ((string) $c->cle_compagnie === $cle) ? 'selected' : ''; ?>>
@@ -50,9 +50,9 @@ $lettresPossibles = array('A', 'B', 'C', 'D', 'E');
                         <div class="form-group">
                             <label for="mois">Mois de début</label>
                             <input type="month" class="form-control" id="mois" name="mois"
-                                   min="<?= htmlspecialchars($moisMin); ?>"
-                                   value="<?= htmlspecialchars($mois); ?>" required>
-                            <small class="form-text text-muted">Mois en cours ou mois à venir, encore non déclaré.</small>
+                                   value="<?= htmlspecialchars($mois); ?>" required
+                                   onchange="window.location = '<?= site_url('param_lettres/' . $ckey); ?>?cle=' + encodeURIComponent(<?= json_encode($cle); ?>) + '&amp;mois=' + encodeURIComponent(this.value);">
+                            <small class="form-text text-muted">Mois passé, en cours ou à venir, s'il n'est pas encore déclaré.</small>
                         </div>
 
                         <?php foreach ($familles as $code => $libelle):
@@ -63,7 +63,7 @@ $lettresPossibles = array('A', 'B', 'C', 'D', 'E');
                             <fieldset class="border rounded p-3 mb-3">
                                 <legend class="w-auto px-2" style="font-size:1rem;"><?= htmlspecialchars($libelle); ?></legend>
                                 <p class="text-muted mb-2">
-                                    En vigueur ce mois : <strong><?= htmlspecialchars($actif !== '' ? $actif : 'aucune'); ?></strong>
+                                    En vigueur en <?= htmlspecialchars($mois); ?> : <strong><?= htmlspecialchars($actif !== '' ? $actif : 'aucune'); ?></strong>
                                     <?php if ($deja): ?>
                                         — ce mois est déjà déclaré, une nouvelle règle ne peut pas commencer ce mois-ci.
                                     <?php endif; ?>
