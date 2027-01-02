@@ -1999,7 +1999,7 @@
                 $this->property['compte_pending_depenses_total'] = null;
             }
 
-            $this->property['compte_show_rd_pending'] = recette_role_is_saisie($userole)
+            $this->property['compte_show_rd_pending'] = (recette_role_is_saisie($userole) || (string) $userole === '1')
                 && (
                     !empty($after_pending)
                     || !empty($recettes_pending)

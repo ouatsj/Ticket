@@ -1,0 +1,11 @@
+<Files "version.json">
+  Header set Cache-Control "no-cache, no-store, must-revalidate"
+  Header set Pragma "no-cache"
+  Header set Expires "0"
+</Files>
+
+# APK sans secret embarqué : téléchargé directement par les terminaux pour la mise à jour.
+<FilesMatch "\.apk$">
+  ForceType application/vnd.android.package-archive
+  Header set Content-Disposition "attachment"
+</FilesMatch>

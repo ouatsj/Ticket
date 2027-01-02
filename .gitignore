@@ -18,11 +18,31 @@
 /apps/tei_mobile/android/.gradle/
 /apps/tei_mobile/android/local.properties
 /apps/tei_mobile/android/app/upload-keystore.jks
+/apps/convoyeur_mobile/build/
+/apps/convoyeur_mobile/.dart_tool/
+/apps/convoyeur_mobile/.flutter-plugins-dependencies
+/apps/convoyeur_mobile/android/.gradle/
+/apps/convoyeur_mobile/android/local.properties
+/apps/convoyeur_mobile/android/app/upload-keystore.jks
+/apps/convoyeur_mobile/android/key.properties
+/apps/bagage_mobile/build/
+/apps/bagage_mobile/.dart_tool/
+/apps/bagage_mobile/.flutter-plugins-dependencies
+/apps/bagage_mobile/android/.gradle/
+/apps/bagage_mobile/android/local.properties
+/apps/bagage_mobile/android/app/upload-keystore.jks
+/apps/bagage_mobile/android/key.properties
 /apps/**/GeneratedPluginRegistrant.*
 
 # APK binaires lourds (republier via scripts/tei_build_apk.sh sur le serveur)
 /assets/tei/app/*.apk
 /assets/tei/app/*.apk.sha256
+/assets/convoyeur/app/*.apk
+/assets/convoyeur/app/*.apk.sha256
+/assets/convoyeur/app/version.json
+/assets/bagage/app/*.apk
+/assets/bagage/app/*.apk.sha256
+/assets/bagage/app/version.json
 
 # Logs et cache
 /application/logs/*

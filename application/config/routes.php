@@ -413,5 +413,23 @@
             $route['corbeille/(:num)/restaurer/(:num)'] = 'Corbeille/restaurer/$1/$2';
             $route['corbeille/(:num)/vider'] = 'Corbeille/vider/$1';
 
+            $route['api/convoyeur/depart/(:any)'] = 'Api_convoyeur/depart/$1';
+            $route['api/convoyeur/arret/recap'] = 'Api_convoyeur/arret_recap';
+            $route['api/convoyeur/mot-de-passe'] = 'Api_convoyeur/mot_de_passe';
+            $route['api/convoyeur/(:any)'] = 'Api_convoyeur/$1';
+            $route['api/bagage/facturer/non-facture'] = 'Api_bagage/facturer_non_facture';
+            $route['api/bagage/facturer/(:any)'] = 'Api_bagage/facturer_$1';
+            $route['api/bagage/non-envoyes'] = 'Api_bagage/non_envoyes';
+            $route['api/bagage/envoi-recu'] = 'Api_bagage/envoi_recu';
+            $route['api/bagage/rapport-epson'] = 'Api_bagage/rapport_epson';
+            $route['api/bagage/(:any)'] = 'Api_bagage/$1';
+            $route['bagage/application'] = 'Bagage_application/index';
+            $route['bagage/application/telecharger'] = 'Bagage_application/telecharger';
+            $route['bagage/pilote'] = 'Bagage_application/pilote';
+            $route['utilisateurs/(:num)/creer_convoyeur'] = 'Convoyeurs/creer/$1';
+            $route['convoyeurs/(:num)'] = 'Convoyeurs/index/$1';
+            $route['convoyeurs/(:num)/(:any)'] = 'Convoyeurs/$2/$1';
+            $route['convoyeurs/(:num)/(:any)/(:any)'] = 'Convoyeurs/$2/$1/$3';
+
             $route['404_override'] = '';
             $route['translate_uri_dashes'] = FALSE;

@@ -59,8 +59,10 @@
                 <i class="fas fa-edit text-warning"></i>&nbsp;HISTORIQUE RECETTES COURRIER&nbsp;
             </button>
         <?endif;?>
+            <?php $this->load->view('beagle/pages/_caisse/_btn_recette_convoyeur'); ?>
         </p>
     </div>
+    <?php $this->load->view('beagle/pages/_caisse/_recette_convoyeur'); ?>
     <?php
     $liste_recettes = !empty($recettes) ? $recettes : array();
     $nb_recettes = count($liste_recettes);

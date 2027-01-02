@@ -485,3 +485,252 @@ SET @sql := IF(@exists = 0,
   'CREATE UNIQUE INDEX idx_caisse_parent_escale ON caisse (parent_caiss, escale_cle)',
   'SELECT 1');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- >>> CONVOYEUR LOT 1 (début)
+-- -----------------------------------------------------------------------------
+-- Profil convoyeur (22) : vente mobile hors ligne, arrêt, validation chef guichet.
+-- Le profil 22 lui-même est inséré par l'application (pas de DML ici).
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS convoyeur_identifiants (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  cpuser_id INT NOT NULL,
+  ekey INT NOT NULL,
+  telephone VARCHAR(20) NOT NULL,
+  mdp_a_changer TINYINT(1) NOT NULL DEFAULT 1,
+  echecs INT NOT NULL DEFAULT 0,
+  bloque_jusqua DATETIME NULL DEFAULT NULL,
+  reinitialise_par INT NULL DEFAULT NULL,
+  reinitialise_le DATETIME NULL DEFAULT NULL,
+  derniere_connexion DATETIME NULL DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_convid_cpuser (cpuser_id),
+  UNIQUE KEY uq_convid_tel (telephone)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS mobile_terminaux (
+  id_terminal INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  ekey INT NOT NULL,
+  code_terminal VARCHAR(8) NOT NULL,
+  device_id VARCHAR(80) NOT NULL,
+  libelle VARCHAR(100) NULL DEFAULT NULL,
+  actif TINYINT(1) NOT NULL DEFAULT 0,
+  derniere_synchro DATETIME NULL DEFAULT NULL,
+  dernier_numero VARCHAR(32) NULL DEFAULT NULL,
+  dernier_cpuser INT NULL DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id_terminal),
+  UNIQUE KEY uq_mterm_code (code_terminal),
+  UNIQUE KEY uq_mterm_device (ekey, device_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS mobile_jetons (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  cpuser_id INT NOT NULL,
+  id_terminal INT UNSIGNED NOT NULL,
+  token_hash CHAR(64) NOT NULL,
+  expire_le DATETIME NOT NULL,
+  revoque TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_mjet_hash (token_hash),
+  KEY idx_mjet_user (cpuser_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS convoyeur_lignes (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  ekey INT NOT NULL,
+  cpuser_id INT NOT NULL,
+  id_ligne VARCHAR(30) NOT NULL,
+  validation ENUM('depart','arrivee','les_deux') NOT NULL DEFAULT 'depart',
+  actif TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_convlg (cpuser_id, id_ligne)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS convoyeur_chargement (
+  id_chargement INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  ekey INT NOT NULL,
+  cpuser_id INT NOT NULL,
+  id_terminal INT UNSIGNED NOT NULL,
+  code_progr VARCHAR(128) NOT NULL,
+  id_ligne VARCHAR(30) NOT NULL,
+  gare_depart VARCHAR(50) NOT NULL,
+  id_compagnie INT NULL DEFAULT NULL,
+  date_depart DATE NOT NULL,
+  paquet_json MEDIUMTEXT NULL,
+  places_restantes INT NULL DEFAULT NULL,
+  plafond_tickets INT NOT NULL,
+  plafond_heures INT NOT NULL,
+  charge_le DATETIME NOT NULL,
+  statut ENUM('ouvert','arrete') NOT NULL DEFAULT 'ouvert',
+  PRIMARY KEY (id_chargement),
+  KEY idx_convch_user (cpuser_id, statut)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS convoyeur_tickets (
+  id_ticket BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  numero_ticket VARCHAR(32) NOT NULL,
+  uuid_mobile CHAR(36) NOT NULL,
+  ekey INT NOT NULL,
+  id_compagnie INT NULL DEFAULT NULL,
+  cpuser_id INT NOT NULL,
+  id_terminal INT UNSIGNED NOT NULL,
+  id_chargement INT UNSIGNED NOT NULL,
+  code_progr VARCHAR(128) NOT NULL,
+  id_lgeheur INT NULL DEFAULT NULL,
+  gare_depart VARCHAR(50) NOT NULL,
+  type_destination ENUM('escale','terminus') NOT NULL,
+  id_destination VARCHAR(64) NOT NULL,
+  libelle_destination VARCHAR(160) NOT NULL,
+  nom_client VARCHAR(60) NOT NULL DEFAULT 'PARTICULIER',
+  prix DECIMAL(12,2) NOT NULL,
+  typetarif INT NULL DEFAULT NULL,
+  date_depart DATE NOT NULL,
+  vendu_le DATETIME NOT NULL,
+  synchronise_le DATETIME NOT NULL,
+  reimpressions INT NOT NULL DEFAULT 0,
+  statut ENUM('vendu','annule') NOT NULL DEFAULT 'vendu',
+  annule_par INT NULL DEFAULT NULL,
+  annule_le DATETIME NULL DEFAULT NULL,
+  motif_annulation VARCHAR(255) NULL DEFAULT NULL,
+  id_arret INT UNSIGNED NULL DEFAULT NULL,
+  PRIMARY KEY (id_ticket),
+  UNIQUE KEY uq_convtk_numero (numero_ticket),
+  UNIQUE KEY uq_convtk_uuid (uuid_mobile),
+  KEY idx_convtk_user_arret (cpuser_id, id_arret),
+  KEY idx_convtk_chargement (id_chargement),
+  KEY idx_convtk_date (ekey, date_depart)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS convoyeur_arrets (
+  id_arret INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  ekey INT NOT NULL,
+  id_compagnie INT NULL DEFAULT NULL,
+  id_ligne VARCHAR(30) NOT NULL,
+  gares_autorisees VARCHAR(255) NOT NULL,
+  cpuser_id INT NOT NULL,
+  roleattribut INT NOT NULL,
+  id_terminal INT UNSIGNED NOT NULL,
+  id_chargement INT UNSIGNED NOT NULL,
+  code_progr VARCHAR(128) NOT NULL,
+  nb_tickets INT NOT NULL DEFAULT 0,
+  montant_du DECIMAL(12,2) NOT NULL DEFAULT 0,
+  montant_remis DECIMAL(12,2) NOT NULL DEFAULT 0,
+  reste_du DECIMAL(12,2) NOT NULL DEFAULT 0,
+  surplus DECIMAL(12,2) NOT NULL DEFAULT 0,
+  arrete_le DATETIME NOT NULL,
+  statut ENUM('en_attente','manquant','solde','cloture','rejete') NOT NULL DEFAULT 'en_attente',
+  rejete_par INT NULL DEFAULT NULL,
+  rejete_le DATETIME NULL DEFAULT NULL,
+  motif_rejet VARCHAR(255) NULL DEFAULT NULL,
+  montant_cloture DECIMAL(12,2) NULL DEFAULT NULL,
+  cloture_par INT NULL DEFAULT NULL,
+  cloture_le DATETIME NULL DEFAULT NULL,
+  motif_cloture VARCHAR(255) NULL DEFAULT NULL,
+  solde_le DATETIME NULL DEFAULT NULL,
+  PRIMARY KEY (id_arret),
+  KEY idx_convar_statut (ekey, statut),
+  KEY idx_convar_user (cpuser_id, statut)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS convoyeur_arret_remises (
+  id_remise INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  id_arret INT UNSIGNED NOT NULL,
+  montant DECIMAL(12,2) NOT NULL,
+  type ENUM('initiale','solde_manquant') NOT NULL,
+  manquant_coche TINYINT(1) NOT NULL DEFAULT 0,
+  gare VARCHAR(50) NOT NULL,
+  sousgare INT NULL DEFAULT NULL,
+  chef_roleattribut INT NOT NULL,
+  remis_le DATETIME NOT NULL,
+  id_recette INT NULL DEFAULT NULL,
+  PRIMARY KEY (id_remise),
+  KEY idx_convrem_arret (id_arret)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS mobile_sync_journal (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  ekey INT NOT NULL,
+  cpuser_id INT NOT NULL,
+  id_terminal INT UNSIGNED NOT NULL,
+  recu_le DATETIME NOT NULL,
+  nb_recus INT NOT NULL DEFAULT 0,
+  nb_acceptes INT NOT NULL DEFAULT 0,
+  nb_doublons INT NOT NULL DEFAULT 0,
+  nb_rejetes INT NOT NULL DEFAULT 0,
+  details TEXT NULL,
+  PRIMARY KEY (id),
+  KEY idx_msync_user (cpuser_id, recu_le)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS convoyeur_journal (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  ekey INT NOT NULL,
+  action VARCHAR(40) NOT NULL,
+  cpuser_cible INT NULL DEFAULT NULL,
+  objet VARCHAR(40) NULL DEFAULT NULL,
+  objet_id VARCHAR(64) NULL DEFAULT NULL,
+  montant DECIMAL(12,2) NULL DEFAULT NULL,
+  motif VARCHAR(255) NULL DEFAULT NULL,
+  details TEXT NULL,
+  auteur_cpuser INT NULL DEFAULT NULL,
+  auteur_ra INT NULL DEFAULT NULL,
+  ip VARCHAR(45) NULL DEFAULT NULL,
+  cree_le DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_convj_ekey (ekey, cree_le),
+  KEY idx_convj_action (action)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS convoyeur_parametres (
+  ekey INT NOT NULL,
+  plafond_tickets INT NOT NULL DEFAULT 300,
+  plafond_heures INT NOT NULL DEFAULT 24,
+  alerte_arret_heures INT NOT NULL DEFAULT 24,
+  updated_at DATETIME NULL DEFAULT NULL,
+  PRIMARY KEY (ekey)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS convoyeur_cloture_autorises (
+  ekey INT NOT NULL,
+  cpuser_id INT NOT NULL,
+  ajoute_par INT NULL DEFAULT NULL,
+  ajoute_le DATETIME NOT NULL,
+  PRIMARY KEY (ekey, cpuser_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- <<< CONVOYEUR LOT 1 (fin)
+
+-- >>> BAGAGE MOBILE (début)
+-- Terminaux et jetons de l'application Android agent bagage. DDL seul.
+CREATE TABLE IF NOT EXISTS bagage_terminaux (
+  id_terminal INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  ekey INT NOT NULL,
+  device_id VARCHAR(80) NOT NULL,
+  code_terminal VARCHAR(12) NOT NULL,
+  actif TINYINT(1) NOT NULL DEFAULT 1,
+  dernier_cpuser INT NULL DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id_terminal),
+  UNIQUE KEY uq_bagterm_device (ekey, device_id),
+  UNIQUE KEY uq_bagterm_code (code_terminal)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS bagage_jetons (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  cpuser_id INT NOT NULL,
+  id_terminal INT UNSIGNED NOT NULL,
+  token_hash CHAR(64) NOT NULL,
+  expire_le DATETIME NOT NULL,
+  revoque TINYINT(1) NOT NULL DEFAULT 0,
+  idgare VARCHAR(50) NULL DEFAULT NULL,
+  idsousgare INT NULL DEFAULT NULL,
+  roleattribut INT NULL DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_bagjet_hash (token_hash),
+  KEY idx_bagjet_user (cpuser_id),
+  KEY idx_bagjet_terminal (id_terminal)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- <<< BAGAGE MOBILE (fin)

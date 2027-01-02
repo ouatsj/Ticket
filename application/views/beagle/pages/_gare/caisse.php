@@ -786,6 +786,18 @@
                                 <span class="fas fa-eye"></span>
                                 ARRÊT COMPTE CHEF GUICHET
                             </a>
+                            <?php
+                            $this->load->helper('convoyeur');
+                            if (convoyeur_tables_pretes() && convoyeur_menu_visible($this->session->company->ekey, $this->session->agent->userole, 'arrets')):
+                                $gare_btn_conv = !empty($gare_stop->idengare) ? $gare_stop->idengare : '';
+                                $nb_btn_conv = convoyeur_nb_arrets_gare($this->session->company->ekey, $gare_btn_conv);
+                            ?>
+                            <a href="<?= site_url('convoyeurs/' . $this->session->company->ekey . '/arrets'); ?>"
+                                class="btn btn-block btn-rounded text-dark bg-white">
+                                <span class="fas fa-shuttle-van"></span>
+                                ARRÊT CONVOYEUR<?php if ((int) $nb_btn_conv > 0): ?> : <?= (int) $nb_btn_conv; ?><?php endif; ?>
+                            </a>
+                            <?php endif; ?>
                         </div>
 
                     </div>
@@ -873,5 +885,6 @@
         <? endif; ?>
     <? endif; ?>
 </div>
+<?php $this->load->view('beagle/pages/_caisse/_recette_convoyeur'); ?>
 <!--End of file: caisse.php-->
 <!--File location: application/views/beagle/pages/_gare/caisse.php-->

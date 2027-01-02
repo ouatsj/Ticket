@@ -24,12 +24,19 @@
 
             function applyFilter() {
                 var query = normalize($.trim($input.val()));
+                var onglet = $list.attr('data-onglet-actif') || '';
                 var visible = 0;
+                var dansOnglet = 0;
 
                 $items.each(function () {
                     var $item = $(this);
                     var haystack = normalize($item.attr('data-search') || $item.text());
-                    var match = !query || haystack.indexOf(query) !== -1;
+                    var onglets = ($item.attr('data-onglets') || '').split(/\s+/);
+                    var dans = !onglet || onglets.indexOf(onglet) !== -1;
+                    if (dans) {
+                        dansOnglet++;
+                    }
+                    var match = dans && (!query || haystack.indexOf(query) !== -1);
                     $item.toggle(match);
                     if (match) {
                         visible++;
@@ -38,9 +45,9 @@
 
                 if ($count.length) {
                     if (query) {
-                        $count.text(visible + ' / ' + $items.length + ' ' + label);
+                        $count.text(visible + ' / ' + dansOnglet + ' ' + label);
                     } else {
-                        $count.text($items.length + ' ' + label);
+                        $count.text(dansOnglet + ' ' + label);
                     }
                 }
 
@@ -50,7 +57,26 @@
             }
 
             $input.on('input keyup search', applyFilter);
+            $list.on('user-filter-refresh', applyFilter);
             applyFilter();
+        });
+    }
+
+    function initUsersRoleTabs() {
+        $(document).on('click', '[data-users-onglet]', function (e) {
+            e.preventDefault();
+            var $tab = $(this);
+            var $list = $('#users-filter-list');
+            if (!$list.length) {
+                return;
+            }
+            $tab.closest('.nav-tabs').find('.nav-link').removeClass('active');
+            $tab.addClass('active');
+            $list.attr('data-onglet-actif', $tab.attr('data-users-onglet'));
+            $list.trigger('user-filter-refresh');
+            var convoyeur = $tab.attr('data-users-onglet') === 'convoyeur';
+            $('#btn-add-convoyeur, #btn-add-convoyeur-empty').toggle(convoyeur);
+            $('#btn-add-user-standard, #btn-add-user-empty').toggle(!convoyeur);
         });
     }
 
@@ -103,5 +129,6 @@
     $(function () {
         initCardFilter();
         initTableFilter();
+        initUsersRoleTabs();
     });
 }(jQuery));

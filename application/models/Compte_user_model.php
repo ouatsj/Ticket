@@ -1763,15 +1763,21 @@
 
         public function roleatt($u)
         {       
+            // Une ligne par profil. Le choix de gare se fait ensuite sur l'accueil.
+            // Colonnes explicites : MySQL 8 (ONLY_FULL_GROUP_BY) refuse SELECT * ... GROUP BY ar.userole.
             return $this->db->query(
-                "SELECT * FROM attributions_role ar
-                JOIN user_login ul ON ar.idgestcompte = ul.uid_login
-                JOIN user_roles r ON ar.userole = r.id_rols
-                JOIN compte_user cu ON ul.uid_usercpte = cu.cpuser_id
-                JOIN utilisateurs u ON cu.userlog_id = u.uid
-                WHERE cu.cpuser_id = ?
-                AND ar.activer_role = 0
-                GROUP BY ar.userole", array($u))->result();
+                "SELECT r.id_rols, r.type_rols, cu.cpuser_id, ar.userole,
+                        MIN(ar.roleattribut) AS roleattribut
+                 FROM attributions_role ar
+                 JOIN user_login ul ON ar.idgestcompte = ul.uid_login
+                 JOIN user_roles r ON ar.userole = r.id_rols
+                 JOIN compte_user cu ON ul.uid_usercpte = cu.cpuser_id
+                 JOIN utilisateurs u ON cu.userlog_id = u.uid
+                 WHERE cu.cpuser_id = ?
+                 AND ar.activer_role = 0
+                 AND ar.userole <> 22
+                 GROUP BY r.id_rols, r.type_rols, cu.cpuser_id, ar.userole
+                 ORDER BY r.type_rols", array($u))->result();
             
         }
 

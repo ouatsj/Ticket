@@ -143,6 +143,12 @@ foreach ((isset($depense_stop_details) ? $depense_stop_details : array()) as $d)
             <a href="#" class="btn btn-space btn-secondary md-trigger mb-1" data-modal="formtridepot">
                 <i class="fas fa-edit text-warning"></i>&nbsp;TRI DEPOTS&nbsp;
             </a>
+            <?php $this->load->view('beagle/pages/_caisse/_btn_recette_convoyeur'); ?>
+            <?php $this->load->helper('convoyeur'); if (convoyeur_tables_pretes() && convoyeur_menu_visible($this->session->company->ekey, $this->session->agent->userole, 'etats')): ?>
+            <a href="<?= site_url('convoyeurs/' . $this->session->company->ekey . '/etats'); ?>" class="btn btn-space btn-secondary mb-1">
+                <i class="fas fa-shuttle-van text-primary"></i>&nbsp;ÉTATS CONVOYEUR&nbsp;
+            </a>
+            <?php endif; ?>
         </div>
         <div class="mt-3 p-3 border rounded bg-light">
             <p class="mb-2">
@@ -166,6 +172,7 @@ foreach ((isset($depense_stop_details) ? $depense_stop_details : array()) as $d)
                     <strong><?= number_format((float) $pending_totals->solde, 0, ',', ' '); ?> F</strong>
                 </span>
             </div>
+            <?php $this->load->view('beagle/pages/_caisse/_recette_convoyeur'); ?>
             <?php
             $versement_stop = isset($versement_stop) ? $versement_stop : array();
             $total_vers_stop = 0;

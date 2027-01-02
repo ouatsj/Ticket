@@ -11,6 +11,8 @@ return array(
     'upload',
     'company',
     'cdnhealth',
+    'api_convoyeur',
+    'api_bagage',
   ),
 
   /**

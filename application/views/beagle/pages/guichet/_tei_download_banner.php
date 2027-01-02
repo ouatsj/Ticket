@@ -6,7 +6,6 @@
  */
 $tei_url = site_url('home/tei_guide');
 $tei_ios = site_url('home/tei_ios');
-$tei_apk = site_url('home/download_apk');
 $tei_icon = base_url('assets/tei/icon-app.png');
 ?>
 <style>
@@ -92,8 +91,8 @@ $tei_icon = base_url('assets/tei/icon-app.png');
     <a class="btn-tei-ios" href="<?= html_escape($tei_ios); ?>" target="_blank" rel="noopener">
       iPhone
     </a>
-    <a class="btn-tei-dl" href="<?= html_escape($tei_apk); ?>" download="rakieta.apk">
-      <i class="fas fa-download"></i> Android
+    <a class="btn-tei-dl" href="<?= html_escape(site_url('home/applications')); ?>">
+      <i class="fas fa-mobile-alt"></i> Applications Android
     </a>
     <a class="btn-tei-page" href="<?= html_escape($tei_url); ?>" target="_blank" rel="noopener">
       Page &amp; guide

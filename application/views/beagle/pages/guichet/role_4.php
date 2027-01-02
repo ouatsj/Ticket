@@ -20,6 +20,7 @@
                                 class="btn btn-secondary btn-space md-trigger" data-modal="">
                                 <i class="fas fa-eye text-info"></i>&nbsp;VOIR ETATS&nbsp;
                             </a>
+                            <?php $this->load->view('beagle/pages/_caisse/_btn_recette_convoyeur'); ?>
                         </p>
                     </div>
                 </div>

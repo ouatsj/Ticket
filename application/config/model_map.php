@@ -98,4 +98,6 @@ return array(
     'm_valeurs' => 'Valeurs_model',
     'm_bagageesc' => 'Bagageesc_model',
     'm_tamponcodetr' => 'Tamponcodetr_model',
+    'm_bagage_mobile' => 'Bagage_mobile_model',
+    'm_convoyeur' => 'Convoyeur_model',
 );

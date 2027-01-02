@@ -1,0 +1,4 @@
+storePassword=changer
+keyPassword=changer
+keyAlias=bagage
+storeFile=upload-keystore.jks

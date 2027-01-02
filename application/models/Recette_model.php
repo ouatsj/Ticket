@@ -3104,7 +3104,7 @@
                 $gare_sql = 'AND cs.gexp_caiss = ' . $this->db->escape($gare_code);
             }
             $date_sql = recette_role_rd_date_sql($after_date, $userole, $gare_scope, 'r.date_recet');
-            if (recette_role_is_saisie($userole)) {
+            if (recette_role_is_saisie($userole) || (string) $userole === '1') {
                 $op_sql = $gare_scope
                     ? 'AND (r.idopera = ' . $roleattribut . ' OR r.operavalidchef = ' . $roleattribut . ')'
                     : "AND (r.idopera = {$roleattribut} OR r.operavalidchef = {$roleattribut} OR r.operavalid = {$roleattribut} OR r.operavalidad = {$roleattribut})";

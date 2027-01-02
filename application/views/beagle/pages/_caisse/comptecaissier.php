@@ -40,7 +40,14 @@ $retour_caisse_ra = !empty($cashbox_list_roleattribut)
                 data-modal="form-triverse">
                 <i class="fas fa-edit text-warning"></i>&nbsp;VERSEMENTS&nbsp;
             </button>
+            <?php $this->load->view('beagle/pages/_caisse/_btn_recette_convoyeur'); ?>
+            <?php $this->load->helper('convoyeur'); if (convoyeur_tables_pretes() && convoyeur_menu_visible($this->session->company->ekey, $this->session->agent->userole, 'etats')): ?>
+            <a href="<?= site_url('convoyeurs/' . $this->session->company->ekey . '/etats'); ?>" class="btn btn-space btn-secondary">
+                <i class="fas fa-shuttle-van text-primary"></i>&nbsp;ÉTATS CONVOYEUR&nbsp;
+            </a>
+            <?php endif; ?>
         </p>
+        <?php $this->load->view('beagle/pages/_caisse/_recette_convoyeur'); ?>
 
         <!-- tri-->
         <div class="modal-container colored-header colored-header-success custom-width modal-effect-7"

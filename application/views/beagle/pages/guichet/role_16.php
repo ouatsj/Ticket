@@ -18,9 +18,11 @@ if ($compte_arret_only_compte) {
                                 class="btn btn-secondary btn-space md-trigger" data-modal="">
                                 <i class="fas fa-eye text-dark"></i>&nbsp;VOIR CAISSE&nbsp;
                             </a>
+                            <?php $this->load->view('beagle/pages/_caisse/_btn_recette_convoyeur'); ?>
 
                         </p>
                     </div>
                 </div>
                
             </div>
+            <?php $this->load->view('beagle/pages/_caisse/_recette_convoyeur'); ?>

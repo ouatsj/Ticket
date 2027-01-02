@@ -526,6 +526,18 @@
               <span class="badge badge-light ml-1"><?= $corbeille_nb; ?></span>
             <?php endif; ?>
           </a>
+          <?php $this->load->helper('convoyeur'); $conv_nb = convoyeur_nb_arrets_gare($this->session->company->ekey); ?>
+          <a class="btn btn-success btn-space" href="<?= site_url('home/applications'); ?>">
+            <i class="fas fa-mobile-alt"></i>&nbsp;Applications Android
+          </a>
+          <?php if ($conv_nb !== null): ?>
+          <a class="btn btn-primary btn-space" href="<?= site_url('convoyeurs/' . $this->session->company->ekey); ?>">
+            <i class="fas fa-shuttle-van"></i>&nbsp;Convoyeurs
+            <?php if ($conv_nb > 0): ?>
+              <span class="badge badge-light ml-1"><?= $conv_nb; ?></span>
+            <?php endif; ?>
+          </a>
+          <?php endif; ?>
         </div>
       </div>
     </div>

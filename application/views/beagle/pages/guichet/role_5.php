@@ -67,6 +67,7 @@ if ($compte_arret_only_compte) {
                                 class="btn btn-secondary btn-space md-trigger" data-modal="">
                                 <i class="fas fa-puzzle-piece text-info"></i>&nbsp;COMPTE&nbsp;
                             </a>
+                            <?php $this->load->view('beagle/pages/_caisse/_btn_recette_convoyeur'); ?>
                             <a href="<?= site_url('gares/'. $this->session->company->ekey . '/gTv/'
                             . $bus_stop->idengare.'/prog/'.$conex->roleattribut.'/'. $bus_stop->idsousgare.'/' . mdate("%d/%m/%Y", now('UTC'))); ?>"
                                 class="btn btn-secondary btn-space md-trigger" data-modal="">
@@ -123,6 +124,10 @@ if ($compte_arret_only_compte) {
                         </p>
                     </div>
                 </div>
+            </div>
+            <?php $this->load->view('beagle/pages/_caisse/_recette_convoyeur'); ?>
+            <div class="row">
+                <div class="col-sm-12">
                 
                 <!--retour ticket-->
                 <div class="modal-container colored-header colored-header-success custom-width modal-effect-7"
@@ -1689,4 +1694,5 @@ if ($compte_arret_only_compte) {
                 </div>
             <?php $this->load->view('beagle/pages/guichet/_reprog_modal_unifie'); ?>
             <?php $this->load->view('beagle/pages/guichet/_confirm_modal_unifie'); ?>
+                </div>
             </div>

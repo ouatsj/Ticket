@@ -115,6 +115,63 @@
         }
 
 
+        /**
+         * Rôles actifs par utilisateur (uid => liste d'id_rols).
+         *
+         * @param string $ekey
+         * @return array<int, int[]>
+         */
+        public function roles_actifs_par_uid($ekey)
+        {
+            $rows = $this->db->query(
+                "SELECT u.uid, ar.userole
+                 FROM utilisateurs u
+                 JOIN compte_user cu ON cu.userlog_id = u.uid
+                 JOIN user_login ul ON ul.uid_usercpte = cu.cpuser_id
+                 JOIN attributions_role ar ON ar.idgestcompte = ul.uid_login
+                 WHERE u.cle_comp = ?
+                 AND ar.activer_role = 0
+                 GROUP BY u.uid, ar.userole",
+                array($ekey)
+            )->result();
+
+            $map = array();
+            foreach ($rows as $row) {
+                $map[(int) $row->uid][] = (int) $row->userole;
+            }
+            return $map;
+        }
+
+        /**
+         * Onglets de la liste utilisateurs. Un compte multi-profils apparaît dans chaque onglet concerné.
+         *
+         * @param int[] $roles
+         * @return string[]
+         */
+        public static function onglets_pour_roles(array $roles)
+        {
+            if (empty($roles)) {
+                return array('guichet');
+            }
+
+            $admin = array(1, 2, 7, 9, 13, 14);
+            $chef = array(4, 5, 16, 18);
+            $onglets = array();
+            foreach ($roles as $role) {
+                $role = (int) $role;
+                if (in_array($role, $admin, true)) {
+                    $onglets['admin'] = true;
+                } elseif (in_array($role, $chef, true)) {
+                    $onglets['chef'] = true;
+                } elseif ($role === 22) {
+                    $onglets['convoyeur'] = true;
+                } else {
+                    $onglets['guichet'] = true;
+                }
+            }
+            return array_keys($onglets);
+        }
+
         //compte utilisateur
         public function userget($cid, $uid, $user_id = FALSE)
         {

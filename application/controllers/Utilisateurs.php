@@ -603,6 +603,15 @@
         {
             $this->company = $this->m_entreprises->get_key($ckey);
                 $this->property['authusers'] = $this->m_utilisateur->get_use($this->company->ekey);
+                $this->property['roles_par_uid'] = $this->m_utilisateur->roles_actifs_par_uid($this->company->ekey);
+                $this->load->model('Convoyeur_model', 'm_convoyeur');
+                $this->load->helper('convoyeur');
+                $this->property['lignes_convoyeur'] = convoyeur_tables_pretes()
+                    ? $this->m_convoyeur->lignes_entreprise($this->company->ekey)
+                    : array();
+                $this->property['convoyeur_mdp'] = $this->session->flashdata('convoyeur_mdp');
+                $onglet = trim((string) $this->input->get('onglet'));
+                $this->property['onglet_demande'] = in_array($onglet, array('admin', 'chef', 'guichet', 'convoyeur'), true) ? $onglet : '';
                 $this->property['pagetitle'] .= "&nbsp;•&nbsp;TOUT LES UTILISATEURS<strong>&nbsp;•&nbsp;{$this->company->nom_entreprise}</strong> ";
                 $this->property['gares'] = $this->m_gare_depart->get($this->company->id_entreprise);
                 // Icône suppression : rôles admin seulement ; l'éligibilité (sans activité) est vérifiée à la confirmation.
@@ -2855,6 +2864,18 @@
                         $escale['vente_escale_value'],
                         $escale['vente_escale_label']
                     );
+                }
+            }
+
+            if ($gf === '22' && $login) {
+                $this->load->helper('convoyeur');
+                if (convoyeur_tables_pretes()) {
+                    $ident = $this->db->get_where('convoyeur_identifiants', array('cpuser_id' => (int) $login->uid_usercpte))->row();
+                    if (!$ident) {
+                        $this->session->set_flashdata('convoyeur_info', 'Profil convoyeur attribué : renseignez le téléphone et le mot de passe provisoire.');
+                        redirect('convoyeurs/' . $company->ekey . '/finaliser/' . (int) $login->uid_usercpte);
+                        return;
+                    }
                 }
             }
 

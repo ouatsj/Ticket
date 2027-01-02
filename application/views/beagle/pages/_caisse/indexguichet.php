@@ -53,6 +53,7 @@
     )); ?>
 </div>
 <?php endif; ?>
+<?php $this->load->view('beagle/pages/_caisse/_recette_convoyeur'); ?>
 <div class="row">    
     <div class="col-lg-8">
         <div class="card text-center">

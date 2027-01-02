@@ -1,0 +1,4 @@
+storePassword=changer
+keyPassword=changer
+keyAlias=convoyeur
+storeFile=upload-keystore.jks

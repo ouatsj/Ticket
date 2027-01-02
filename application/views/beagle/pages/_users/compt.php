@@ -1,6 +1,54 @@
 <?php defined('BASEPATH') OR exit('No direct script access allowed'); ?>
 
-<div class="row" id="users-filter-list">
+<?php
+$roles_par_uid = isset($roles_par_uid) && is_array($roles_par_uid) ? $roles_par_uid : array();
+$onglets_users = array(
+    'admin' => 'Admin, comptable, superviseur',
+    'chef' => 'Chef guichet et caissier',
+    'guichet' => 'Guichetier et autre',
+    'convoyeur' => 'Convoyeur',
+);
+$nb_onglets = array_fill_keys(array_keys($onglets_users), 0);
+$onglets_par_uid = array();
+if (!empty($authusers)) {
+    foreach ($authusers as $u_onglet) {
+        $roles_u = isset($roles_par_uid[(int) $u_onglet->uid]) ? $roles_par_uid[(int) $u_onglet->uid] : array();
+        $cles = Utilisateur_model::onglets_pour_roles($roles_u);
+        $onglets_par_uid[(int) $u_onglet->uid] = $cles;
+        foreach ($cles as $cle) {
+            if (isset($nb_onglets[$cle])) {
+                $nb_onglets[$cle]++;
+            }
+        }
+    }
+}
+$onglet_actif = 'admin';
+foreach ($onglets_users as $cle => $lib) {
+    if ($nb_onglets[$cle] > 0) {
+        $onglet_actif = $cle;
+        break;
+    }
+}
+if (!empty($onglet_demande) && isset($onglets_users[$onglet_demande])) {
+    $onglet_actif = $onglet_demande;
+}
+?>
+<div class="row" id="users-filter-list" data-onglet-actif="<?= htmlspecialchars($onglet_actif, ENT_QUOTES, 'UTF-8'); ?>">
+    <div class="col-lg-12 mb-3">
+        <ul class="nav nav-tabs" id="users-role-tabs" role="tablist">
+            <?php foreach ($onglets_users as $cle => $lib): ?>
+                <li class="nav-item">
+                    <a class="nav-link<?= $cle === $onglet_actif ? ' active' : ''; ?>"
+                       href="#users-filter-list"
+                       data-users-onglet="<?= htmlspecialchars($cle, ENT_QUOTES, 'UTF-8'); ?>"
+                       role="tab">
+                        <?= htmlspecialchars($lib, ENT_QUOTES, 'UTF-8'); ?>
+                        <span class="badge badge-secondary"><?= (int) $nb_onglets[$cle]; ?></span>
+                    </a>
+                </li>
+            <?php endforeach; ?>
+        </ul>
+    </div>
     <?php if ($this->session->flashdata('compte_error')): ?>
         <div class="col-lg-12">
             <div class="alert alert-danger alert-dismissible" role="alert">
@@ -11,6 +59,20 @@
             </div>
         </div>
     <?php endif; ?>
+    <?php if (!empty($convoyeur_mdp)): ?>
+        <div class="col-lg-12">
+            <div class="alert alert-warning">
+                Mot de passe provisoire à transmettre au convoyeur :
+                <strong style="font-size:1.3em;letter-spacing:2px;"><?= htmlspecialchars((string) $convoyeur_mdp, ENT_QUOTES, 'UTF-8'); ?></strong>
+                <div class="small">Il ne sera plus affiché. Le convoyeur choisira son mot de passe personnel à la première connexion.</div>
+            </div>
+        </div>
+    <?php endif; ?>
+    <?php $this->load->view('beagle/pages/_users/_creer_convoyeur', array(
+        'ekey_form' => $this->session->company->ekey,
+        'lignes_convoyeur' => isset($lignes_convoyeur) ? $lignes_convoyeur : array(),
+        'retour_form' => 'utilisateurs',
+    )); ?>
     <?php if ($this->session->flashdata('compte_success')): ?>
         <div class="col-lg-12">
             <div class="alert alert-success alert-dismissible" role="alert">
@@ -45,7 +107,10 @@
                             <small id="users-filter-list-count" class="text-muted"></small>
                         </div>
                         <div class="col-md-2 text-md-right tools">
-                            <button class="btn btn-space btn-info md-trigger" data-modal="add-new-user">
+                            <button class="btn btn-space btn-info md-trigger" id="btn-add-user-standard" data-modal="add-new-user"<?= $onglet_actif === 'convoyeur' ? ' style="display:none;"' : ''; ?>>
+                                <span class="icon mdi mdi-plus-1 text-white"></span>
+                            </button>
+                            <button class="btn btn-space btn-info md-trigger" id="btn-add-convoyeur" data-modal="modal-creer-convoyeur" title="Nouveau convoyeur"<?= $onglet_actif === 'convoyeur' ? '' : ' style="display:none;"'; ?>>
                                 <span class="icon mdi mdi-plus-1 text-white"></span>
                             </button>
                         </div>
@@ -134,8 +199,14 @@
                 . $item->phone . ' ' . $item->phone2 . ' ' . $item->email . ' '
                 . ($item->username ?? '') . ' ' . $compte_st['label'] . ' ' . $compte_st['motif']
             ));
+            $user_onglets = isset($onglets_par_uid[(int) $item->uid]) ? $onglets_par_uid[(int) $item->uid] : array('guichet');
+            $est_convoyeur = in_array('convoyeur', $user_onglets, true);
+            $peut_fiche_convoyeur = $est_convoyeur
+                && !empty($item->cpuser_id)
+                && (string) $this->session->agent->userole === '1';
             ?>
             <div class="col-lg-3 user-filter-card" data-user-filter-item="1"
+                 data-onglets="<?= htmlspecialchars(implode(' ', $user_onglets), ENT_QUOTES, 'UTF-8'); ?>"
                  data-search="<?= htmlspecialchars($user_search, ENT_QUOTES, 'UTF-8'); ?>">
 
                 <div class="card card-border card-contrast">
@@ -149,10 +220,12 @@
                                class=" md-trigger" data-modal="edit-user-<?= $item->uid; ?>" title="Modifier">
                                 <span class="icon mdi mdi-edit text-warning"></span>
                             </a>&nbsp;&nbsp;
+                            <?php if (!$est_convoyeur): ?>
                             <a href="<?= "#?{$item->uid}&name={$item->first_name}&prenom={$item->last_name}&contact={$item->phone}&email={$item->email}"; ?>"
                                class=" md-trigger" data-modal="compt-user-<?= $item->uid; ?>" title="Créer compte">
                                 <span class="icon mdi mdi-edit text-success"></span>
                             </a>
+                            <?php endif; ?>
                             <?php if (!empty($peut_afficher_suppression)): ?>
                                 &nbsp;&nbsp;
                                 <a href="#" class="md-trigger" data-modal="del-user-<?= $item->uid; ?>" title="Supprimer (si aucune activité)">
@@ -265,8 +338,15 @@
                     <div class="card-body">
                         <p>Nom:<?= $item->first_name; ?>&nbsp;<?= $item->last_name; ?></p>
                         <p class="text-danger"></p>
-                        <p>Contact: <?= $item->phone; ?></p>
-                        <p>Contact2: <?= $item->phone2; ?></p>
+                        <p><?= $est_convoyeur ? 'Téléphone de connexion' : 'Contact'; ?>: <?= $item->phone; ?></p>
+                        <p><?= $est_convoyeur ? 'WhatsApp' : 'Contact2'; ?>: <?= $item->phone2; ?></p>
+                        <?php if ($peut_fiche_convoyeur): ?>
+                        <a href="<?= site_url('convoyeurs/' . $this->session->company->ekey . '/fiche/' . (int) $item->cpuser_id); ?>"
+                            class="btn btn-block btn-rounded text-dark bg-info">
+                            <span class="fas fa-edit"></span>
+                            FICHE CONVOYEUR
+                        </a>
+                        <?php else: ?>
                         <a href="<?= site_url('utilisateurs/'
                                 . $this->session->company->ekey . '/gTv/'
                                 . $item->uid. '/compte/' . mdate("%d/%m/%Y", now('UTC'))); ?>" 
@@ -274,6 +354,7 @@
                             <span class="fas fa-edit"></span>
                             VOIR COMPTE
                         </a>
+                        <?php endif; ?>
                     </div>
                     <div class="modal-container colored-header colored-header-success custom-width modal-effect-7"
                          id="compt-user-<?= $item->uid; ?>" style="perspective: none;">
@@ -411,8 +492,11 @@
                 <div class="card-body text-center text-capitalize">
                     <h2>AUCUN UTILISATEUR</h2>
                     <p>Vous pouvez en ajoutez ici
-                        <button class="btn btn-rounded btn-space btn-success md-trigger" data-modal="form-users">
+                        <button class="btn btn-rounded btn-space btn-success md-trigger" id="btn-add-user-empty" data-modal="form-users"<?= $onglet_actif === 'convoyeur' ? ' style="display:none;"' : ''; ?>>
                             <i class="icon icon-left mdi mdi-face"></i>AJOUTER UTILISATEUR
+                        </button>
+                        <button class="btn btn-rounded btn-space btn-success md-trigger" id="btn-add-convoyeur-empty" data-modal="modal-creer-convoyeur"<?= $onglet_actif === 'convoyeur' ? '' : ' style="display:none;"'; ?>>
+                            <i class="icon icon-left mdi mdi-face"></i>NOUVEAU CONVOYEUR
                         </button>
                     </p>
                     <div class="modal-container colored-header colored-header-success custom-width modal-effect-7"

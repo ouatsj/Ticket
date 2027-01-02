@@ -237,33 +237,119 @@
         }
 
         /**
-         * Téléchargement APK Rakieta — réservé au compte admin (rôle 1).
+         * Page de téléchargement des applications Android — admin uniquement.
          */
-        public function download_apk()
+        public function applications()
         {
             if (!$this->_tei_admin_only()) {
                 return;
             }
 
-            $path = FCPATH . 'assets/tei/app/rakieta.apk';
-            if (!is_file($path) || !is_readable($path)) {
+            $this->property['pagetitle'] = 'Applications Android';
+            $this->property['applications'] = $this->_applications_android();
+            $this->layout->view('_apps/android', $this->property);
+        }
+
+        /**
+         * Téléchargement APK — réservé au compte admin (rôle 1).
+         * Sans argument : Rakieta (Décideur), pour les anciens liens.
+         *
+         * @param string|null $app decideur|convoyeur|bagage
+         */
+        public function download_apk($app = 'decideur')
+        {
+            if (!$this->_tei_admin_only()) {
+                return;
+            }
+
+            $apps = $this->_applications_android();
+            $app = strtolower(trim((string) $app));
+            if ($app === '' || $app === 'rakieta') {
+                $app = 'decideur';
+            }
+            if (!isset($apps[$app]) || empty($apps[$app]['disponible'])) {
                 show_404();
                 return;
             }
 
-            // Flux disque (APK ~50 Mo) — pas de file_get_contents en mémoire.
+            $path = $apps[$app]['chemin'];
+            $filename = $apps[$app]['fichier'];
+
+            // Flux disque (APK volumineux) — pas de file_get_contents en mémoire.
             while (ob_get_level() > 0) {
                 ob_end_clean();
             }
             header('Content-Description: File Transfer');
             header('Content-Type: application/vnd.android.package-archive');
-            header('Content-Disposition: attachment; filename="rakieta.apk"');
+            header('Content-Disposition: attachment; filename="' . $filename . '"');
             header('Content-Transfer-Encoding: binary');
             header('Content-Length: ' . (string) filesize($path));
             header('Cache-Control: private, no-store, no-cache, must-revalidate');
             header('Pragma: no-cache');
             readfile($path);
             exit;
+        }
+
+        /**
+         * Catalogue des APK Android publiés sur ce serveur.
+         *
+         * @return array<string, array<string, mixed>>
+         */
+        protected function _applications_android()
+        {
+            $defs = array(
+                'decideur' => array(
+                    'id' => 'decideur',
+                    'nom' => 'Rakieta',
+                    'sous_titre' => 'Application Décideur',
+                    'description' => 'Consultation des départs, ventes et états. Réservée aux comptes Décideur.',
+                    'chemin' => FCPATH . 'assets/tei/app/rakieta.apk',
+                    'fichier' => 'rakieta.apk',
+                    'version_json' => FCPATH . 'assets/tei/app/version.json',
+                    'icone' => 'fa-chart-line',
+                ),
+                'convoyeur' => array(
+                    'id' => 'convoyeur',
+                    'nom' => 'Rakieta Convoyeur',
+                    'sous_titre' => 'Vente à bord hors ligne',
+                    'description' => 'À installer sur le terminal Sunmi du convoyeur. Au premier lancement, le terminal apparaît dans Convoyeurs → Terminaux, en attente d\'activation.',
+                    'chemin' => FCPATH . 'assets/convoyeur/app/rakieta-convoyeur.apk',
+                    'fichier' => 'rakieta-convoyeur.apk',
+                    'version_json' => FCPATH . 'assets/convoyeur/app/version.json',
+                    'icone' => 'fa-shuttle-van',
+                ),
+                'bagage' => array(
+                    'id' => 'bagage',
+                    'nom' => 'Agent bagage',
+                    'sous_titre' => 'Rakieta Bagage',
+                    'description' => 'À installer sur le terminal de gare de l\'agent bagage, en parallèle du guichet web. Une fois ouverte, l\'application détecte toute seule une version plus récente et propose de l\'installer.',
+                    'chemin' => FCPATH . 'assets/bagage/app/rakieta-bagage.apk',
+                    'fichier' => 'rakieta-bagage.apk',
+                    'version_json' => FCPATH . 'assets/bagage/app/version.json',
+                    'icone' => 'fa-suitcase',
+                ),
+            );
+
+            foreach ($defs as $id => $app) {
+                $chemin = $app['chemin'];
+                $disponible = is_file($chemin) && is_readable($chemin);
+                $defs[$id]['disponible'] = $disponible;
+                $defs[$id]['taille'] = $disponible ? (int) filesize($chemin) : 0;
+                $defs[$id]['modifie'] = $disponible ? (int) filemtime($chemin) : 0;
+                $defs[$id]['version'] = '';
+                $defs[$id]['notes'] = '';
+                $defs[$id]['publie'] = '';
+                if (is_file($app['version_json'])) {
+                    $json = json_decode((string) file_get_contents($app['version_json']), true);
+                    if (is_array($json)) {
+                        $defs[$id]['version'] = isset($json['versionName']) ? (string) $json['versionName'] : '';
+                        $defs[$id]['notes'] = isset($json['notes']) ? (string) $json['notes'] : '';
+                        $defs[$id]['publie'] = isset($json['publishedAt']) ? (string) $json['publishedAt'] : '';
+                    }
+                }
+            }
+
+            return $defs;
         }
 
         /**

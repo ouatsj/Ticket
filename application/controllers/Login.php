@@ -47,7 +47,15 @@
 
             $roles = $this->m_compte_user->roleatt((int) $detector->cpuser_id);
             if (empty($roles)) {
-                auth_session_login_transition_denied('Aucun profil actif pour ce compte.');
+                $convoyeur = $this->db->query(
+                    "SELECT 1 FROM attributions_role ar
+                     JOIN user_login ul ON ar.idgestcompte = ul.uid_login
+                     WHERE ul.uid_usercpte = ? AND ar.userole = 22 AND ar.activer_role = 0 LIMIT 1",
+                    array((int) $detector->cpuser_id)
+                )->row();
+                auth_session_login_transition_denied($convoyeur
+                    ? 'Profil convoyeur : connexion uniquement via l\'application mobile.'
+                    : 'Aucun profil actif pour ce compte.');
             }
 
             if (count($roles) === 1) {
@@ -71,6 +79,9 @@
         {
             if (!auth_session_validate_login_pending($cpuser_id, $company->ekey)) {
                 auth_session_login_transition_denied();
+            }
+            if ((int) $role_id === 22) {
+                auth_session_login_transition_denied('Profil convoyeur : connexion uniquement via l\'application mobile.');
             }
 
             if ($gare_id !== null && $gare_id !== '') {
