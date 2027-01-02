@@ -6,6 +6,12 @@
 
         /** Dernier tamponcod effectivement réservé. */
         public $last_tamponcod = null;
+
+        /**
+         * Un retour reste confirmable pendant 30 jours après la date de vente,
+         * y compris quand ces 30 jours traversent le 1er janvier.
+         */
+        const RETOUR_CONFIRM_JOURS = 30;
         
         public function __construct()
         {
@@ -259,6 +265,40 @@
         }
 
         /**
+         * Vente encore dans la fenêtre de confirmation, quel que soit le passage d’année.
+         *
+         * @param string $alias
+         * @return string
+         */
+        protected function _sql_retour_dans_fenetre($alias = 'np')
+        {
+            $jours = (int) self::RETOUR_CONFIRM_JOURS;
+            return " AND {$alias}.datevente >= DATE_SUB(CURDATE(), INTERVAL {$jours} DAY)"
+                . " AND {$alias}.datevente <= CURDATE()";
+        }
+
+        /**
+         * Confirmation rattachée à cette vente. Une confirmation antérieure
+         * appartient à une réutilisation plus ancienne du même codeticket.
+         *
+         * @param string $alias
+         * @return string
+         */
+        protected function _sql_retour_pas_encore_confirme($alias = 'np')
+        {
+            return " AND NOT EXISTS (
+                    SELECT 1 FROM passager p
+                    WHERE (
+                        BINARY p.code_passager = BINARY {$alias}.code_non_pass
+                        OR BINARY p.code_ticket = BINARY {$alias}.codeticket
+                      )
+                      AND p.actif_pas = 0
+                      AND p.statut_confirme = 'confirm'
+                      AND DATE(p.datep_create) >= {$alias}.datevente
+                 )";
+        }
+
+        /**
          * Retour vendu (non_passager) pas encore confirmé → non reprogrammable.
          *
          * @param string $cid
@@ -273,6 +313,8 @@
             }
             $cidEsc = $this->db->escape($cid);
             $codeEsc = $this->db->escape($code);
+            $fenetre = $this->_sql_retour_dans_fenetre('np');
+            $pasConfirme = $this->_sql_retour_pas_encore_confirme('np');
             return $this->db->query(
                 "SELECT np.codeticket, np.code_non_pass, np.prixretour, np.id_ligne_pass, np.nom_ligne
                  FROM non_passager np
@@ -283,17 +325,8 @@
                  WHERE e.ekey = {$cidEsc}
                  AND BINARY np.codeticket = {$codeEsc}
                  AND (np.actif_nonp = 0 OR np.actif_nonp IS NULL)
-                 AND YEAR(np.datevente) = YEAR(CURDATE())
-                 AND NOT EXISTS (
-                    SELECT 1 FROM passager p
-                    WHERE (
-                        BINARY p.code_passager = BINARY np.code_non_pass
-                        OR BINARY p.code_ticket = BINARY np.codeticket
-                      )
-                      AND p.actif_pas = 0
-                      AND p.statut_confirme = 'confirm'
-                      AND YEAR(p.datep_create) = YEAR(CURDATE())
-                 )
+                 {$fenetre}
+                 {$pasConfirme}
                  ORDER BY np.datevente DESC, np.creatednp_at DESC
                  LIMIT 1"
             )->row();
@@ -314,7 +347,10 @@
             }
             $cidEsc = $this->db->escape($cid);
             $codeEsc = $this->db->escape($code);
-            // Année en cours uniquement : évite collisions de codeticket réutilisés (ex. 0922N20J11 2023 vs 2026).
+            // 30 jours après la vente, y compris au passage d’année.
+            // L’année civile seule masquait un retour de décembre dès le 1er janvier.
+            $fenetre = $this->_sql_retour_dans_fenetre('np');
+            $pasConfirme = $this->_sql_retour_pas_encore_confirme('np');
             return $this->db->query(
                 "SELECT np.codeticket, np.code_non_pass, np.prixretour, np.id_ligne_pass, np.nom_ligne AS np_nom_ligne,
                         np.id_client_npass, np.cptus, np.sousgareidentif, np.datevente, np.creatednp_at,
@@ -336,20 +372,69 @@
                  WHERE e.ekey = {$cidEsc}
                  AND BINARY np.codeticket = {$codeEsc}
                  AND (np.actif_nonp = 0 OR np.actif_nonp IS NULL)
-                 AND YEAR(np.datevente) = YEAR(CURDATE())
-                 AND NOT EXISTS (
-                    SELECT 1 FROM passager p
-                    WHERE (
-                        BINARY p.code_passager = BINARY np.code_non_pass
-                        OR BINARY p.code_ticket = BINARY np.codeticket
-                      )
-                      AND p.actif_pas = 0
-                      AND p.statut_confirme = 'confirm'
-                      AND YEAR(p.datep_create) = YEAR(CURDATE())
-                 )
+                 {$fenetre}
+                 {$pasConfirme}
                  ORDER BY np.datevente DESC, np.creatednp_at DESC, np.code_non_pass DESC
                  LIMIT 1"
             )->row();
+        }
+
+        /**
+         * Dernière vente retour de ce code, même hors fenêtre ou déjà confirmée.
+         * Sert à expliquer un refus de confirmation.
+         *
+         * @param string $cid ekey
+         * @param string $code codeticket retour
+         * @return object|null
+         */
+        public function fiche_retour_confirm($cid, $code)
+        {
+            $code = trim((string) $code);
+            if ($code === '') {
+                return null;
+            }
+            $cidEsc = $this->db->escape($cid);
+            $codeEsc = $this->db->escape($code);
+            $jours = (int) self::RETOUR_CONFIRM_JOURS;
+            $row = $this->db->query(
+                "SELECT np.codeticket, np.code_non_pass, np.datevente, np.actif_nonp,
+                        CASE
+                            WHEN np.datevente >= DATE_SUB(CURDATE(), INTERVAL {$jours} DAY)
+                             AND np.datevente <= CURDATE()
+                            THEN 1 ELSE 0
+                        END AS dans_fenetre
+                 FROM non_passager np
+                 JOIN lignes lg ON np.id_ligne_pass = lg.ident_ligne
+                 JOIN gare_exp ex ON lg.gaexp_lg = ex.code_gaexp
+                 JOIN compagnies c ON ex.id_compagd = c.cle_compagnie
+                 JOIN entreprise e ON c.id_entrep = e.id_entreprise
+                 WHERE e.ekey = {$cidEsc}
+                   AND BINARY np.codeticket = {$codeEsc}
+                 ORDER BY np.datevente DESC, np.creatednp_at DESC, np.code_non_pass DESC
+                 LIMIT 1"
+            )->row();
+            if (!$row) {
+                return null;
+            }
+            $codeNpEsc = $this->db->escape($row->code_non_pass);
+            $dateEsc = $this->db->escape($row->datevente);
+            $conf = $this->db->query(
+                "SELECT p.datep_create
+                 FROM passager p
+                 WHERE (
+                        BINARY p.code_ticket = {$codeEsc}
+                        OR BINARY p.code_passager = {$codeNpEsc}
+                   )
+                   AND p.actif_pas = 0
+                   AND p.statut_confirme = 'confirm'
+                   AND DATE(p.datep_create) >= {$dateEsc}
+                 ORDER BY p.datep_create DESC
+                 LIMIT 1"
+            )->row();
+            $row->date_confirmation = ($conf && !empty($conf->datep_create))
+                ? (string) $conf->datep_create
+                : '';
+            return $row;
         }
 
         /**
@@ -378,6 +463,8 @@
             // 5 s entre deux jambes ; 15 s depuis le code saisi pour une chaîne lente.
             $ecartJambe = 5;
             $portee = 15;
+            $fenetre = $this->_sql_retour_dans_fenetre('np');
+            $pasConfirme = $this->_sql_retour_pas_encore_confirme('np');
             $rows = $this->db->query(
                 "SELECT np.codeticket, np.code_non_pass, np.prixretour, np.id_ligne_pass, np.nom_ligne AS np_nom_ligne,
                         np.id_client_npass, np.cptus, np.sousgareidentif, np.datevente, np.creatednp_at,
@@ -399,7 +486,7 @@
                  WHERE e.ekey = {$cidEsc}
                    AND np.id_client_npass = {$clientId}
                    AND (np.actif_nonp = 0 OR np.actif_nonp IS NULL)
-                   AND YEAR(np.datevente) = YEAR(CURDATE())
+                   {$fenetre}
                    AND (
                         np.creatednp_at = {$created}
                         OR (
@@ -409,16 +496,7 @@
                             AND ABS(np.creatednp_at - {$created}) <= {$portee}
                         )
                    )
-                   AND NOT EXISTS (
-                      SELECT 1 FROM passager p
-                      WHERE (
-                          BINARY p.code_passager = BINARY np.code_non_pass
-                          OR BINARY p.code_ticket = BINARY np.codeticket
-                        )
-                        AND p.actif_pas = 0
-                        AND p.statut_confirme = 'confirm'
-                        AND YEAR(p.datep_create) = YEAR(CURDATE())
-                   )
+                   {$pasConfirme}
                  ORDER BY np.code_non_pass ASC"
             )->result();
             if (count($rows) <= 1) {

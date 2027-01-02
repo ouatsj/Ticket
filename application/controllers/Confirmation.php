@@ -4867,14 +4867,107 @@
             }
             $nomLigneAller = trim((string) $nomLigneAller);
             if ($nomVille !== '') {
-                $msg = 'Confirmation possible uniquement à ' . $nomVille
+                $msg = 'Confirmation refusée : ce retour se confirme uniquement à ' . $nomVille
                     . ' (ville de départ du retour';
                 if ($nomLigneAller !== '') {
                     $msg .= ', arrivée de l’aller ' . $nomLigneAller;
                 }
                 return $msg . ').';
             }
-            return 'Confirmation possible uniquement dans la gare (ville) de départ du retour.';
+            return 'Confirmation refusée : ce retour se confirme uniquement dans la gare de départ du retour.';
+        }
+
+        /**
+         * Date lisible pour un message de refus (jj/mm/aaaa).
+         *
+         * @param string $date
+         * @return string
+         */
+        protected function _confirm_date_fr($date)
+        {
+            $date = trim((string) $date);
+            if ($date === '') {
+                return '';
+            }
+            $ts = strtotime(str_replace('/', '-', $date));
+            if ($ts === false) {
+                return $date;
+            }
+            return date('d/m/Y', $ts);
+        }
+
+        /**
+         * Motif de refus quand le lookup ne trouve pas un retour confirmable.
+         *
+         * @param string $ekey
+         * @param string $code
+         * @param bool $allowExterne
+         * @return array
+         */
+        protected function _confirm_refus_lookup($ekey, $code, $allowExterne)
+        {
+            $fiche = $this->m_tamponcode->fiche_retour_confirm($ekey, $code);
+            if (!$fiche) {
+                $reason = 'Confirmation refusée : aucun ticket retour ne correspond au code saisi. Vérifiez le code imprimé sur le coupon retour.';
+                if ($allowExterne) {
+                    $reason .= ' Si ce code vient d’une autre compagnie, cochez « Code provenant d’ailleurs ».';
+                }
+                return array(
+                    'ok' => false,
+                    'error' => 'inconnu',
+                    'allow_externe' => (bool) $allowExterne,
+                    'reason' => $reason,
+                );
+            }
+
+            $dateVente = $this->_confirm_date_fr(isset($fiche->datevente) ? $fiche->datevente : '');
+            if (!empty($fiche->date_confirmation)) {
+                $dateConf = $this->_confirm_date_fr($fiche->date_confirmation);
+                $reason = 'Confirmation refusée : ce retour a déjà été confirmé';
+                if ($dateConf !== '') {
+                    $reason .= ' le ' . $dateConf;
+                }
+                $reason .= '.';
+                return array(
+                    'ok' => false,
+                    'error' => 'deja_confirme',
+                    'allow_externe' => false,
+                    'reason' => $reason,
+                );
+            }
+
+            $actif = isset($fiche->actif_nonp) ? $fiche->actif_nonp : 0;
+            if (!($actif === null || $actif === '' || (string) $actif === '0')) {
+                return array(
+                    'ok' => false,
+                    'error' => 'retour_annule',
+                    'allow_externe' => false,
+                    'reason' => 'Confirmation refusée : ce retour a été annulé. Il ne peut plus être confirmé.',
+                );
+            }
+
+            $jours = (int) Tamponcode_model::RETOUR_CONFIRM_JOURS;
+            if (empty($fiche->dans_fenetre)) {
+                $reason = 'Confirmation refusée : ce retour a été vendu';
+                if ($dateVente !== '') {
+                    $reason .= ' le ' . $dateVente;
+                }
+                $reason .= '. Un retour est confirmable pendant ' . $jours
+                    . ' jours après la vente. Ce délai est dépassé.';
+                return array(
+                    'ok' => false,
+                    'error' => 'hors_delai',
+                    'allow_externe' => false,
+                    'reason' => $reason,
+                );
+            }
+
+            return array(
+                'ok' => false,
+                'error' => 'retour_incomplet',
+                'allow_externe' => false,
+                'reason' => 'Confirmation refusée : ce retour a été trouvé, mais sa ligne ou sa gare est incomplète. La confirmation ne peut pas continuer.',
+            );
         }
 
         /**
@@ -4891,7 +4984,7 @@
             }
             if ($code === '') {
                 return $this->load->view('beagle/pages/_programme/json', array(
-                    'json' => array('ok' => false, 'error' => 'code_vide', 'reason' => 'Saisissez un code ticket.'),
+                    'json' => array('ok' => false, 'error' => 'code_vide', 'reason' => 'Confirmation refusée : saisissez le code du ticket retour.'),
                 ));
             }
             if (!isset($this->m_programme)) {
@@ -4902,35 +4995,10 @@
 
             $row = $this->m_tamponcode->lookup_retour_confirm($ekey, $code);
             if (!$row) {
-                // Déjà confirmé ?
-                $deja = $this->db->query(
-                    "SELECT p.code_ticket FROM passager p
-                     WHERE BINARY p.code_ticket = ?
-                       AND p.actif_pas = 0
-                       AND p.statut_confirme = 'confirm'
-                     LIMIT 1",
-                    array($code)
-                )->row();
-                if ($deja) {
-                    return $this->load->view('beagle/pages/_programme/json', array(
-                        'json' => array(
-                            'ok' => false,
-                            'error' => 'deja_confirme',
-                            'reason' => 'Ce retour est déjà confirmé.',
-                        ),
-                    ));
-                }
                 $role = isset($this->session->agent->userole) ? (string) $this->session->agent->userole : '';
                 $allowExterne = in_array($role, array('1', '2', '5', '15'), true);
                 return $this->load->view('beagle/pages/_programme/json', array(
-                    'json' => array(
-                        'ok' => false,
-                        'error' => 'inconnu',
-                        'allow_externe' => $allowExterne,
-                        'reason' => $allowExterne
-                            ? 'Aucun retour non confirmé pour ce code. Cochez « Code provenant d’ailleurs » pour une confirmation externe.'
-                            : 'Aucun retour non confirmé pour ce code.',
-                    ),
+                    'json' => $this->_confirm_refus_lookup($ekey, $code, $allowExterne),
                 ));
             }
 
@@ -4976,7 +5044,7 @@
                             'json' => array(
                                 'ok' => false,
                                 'error' => 'code_hors_transit',
-                                'reason' => 'Le code ' . $cf . ' n’appartient pas au même ticket transit.',
+                                'reason' => 'Confirmation refusée : le code ' . $cf . ' n’appartient pas au même ticket transit.',
                                 'nbr_jambes' => $nbrJambes,
                                 'jambes' => $jambesOut,
                             ),
@@ -4996,7 +5064,7 @@
                             'error' => 'need_codes',
                             'nbr_jambes' => $nbrJambes,
                             'jambes' => $jambesOut,
-                            'reason' => 'Ticket transit ' . $nbrJambes . ' jambes : saisissez aussi '
+                            'reason' => 'Confirmation refusée : ce ticket transit a ' . $nbrJambes . ' jambes. Saisissez aussi '
                                 . implode(', ', $labels) . '.',
                         ),
                     ));
@@ -5415,7 +5483,7 @@
 
             if ((int) $iduser <= 0) {
                 return $this->load->view('beagle/pages/_programme/json', array(
-                    'json' => array('ok' => false, 'reason' => 'Session ou guichet invalide.'),
+                    'json' => array('ok' => false, 'reason' => 'Confirmation refusée : session ou guichet invalide. Déconnectez-vous puis reconnectez-vous.'),
                 ));
             }
             if ($msg = compte_arret_guard_sale('ticket', $iduser, $gid)) {
@@ -5432,7 +5500,7 @@
             $allowExterne = in_array($role, array('1', '2', '5', '15'), true);
             if ($mode === 'externe' && !$allowExterne) {
                 return $this->load->view('beagle/pages/_programme/json', array(
-                    'json' => array('ok' => false, 'reason' => 'Votre rôle ne permet pas la confirmation de code d’ailleurs.'),
+                    'json' => array('ok' => false, 'reason' => 'Confirmation refusée : votre rôle ne permet pas de confirmer un code provenant d’ailleurs.'),
                 ));
             }
             $pathMode = trim((string) $this->input->post('confirm_path_mode'));
@@ -5482,7 +5550,7 @@
                     return $this->load->view('beagle/pages/_programme/json', array(
                         'json' => array(
                             'ok' => false,
-                            'reason' => 'Segment ' . ($i + 1) . ' : programme ou siège manquant.',
+                            'reason' => 'Confirmation refusée : le programme ou le siège du segment ' . ($i + 1) . ' est manquant.',
                         ),
                     ));
                 }
@@ -5499,7 +5567,7 @@
 
             if ($codeTicket === '' && empty($codesPost)) {
                 return $this->load->view('beagle/pages/_programme/json', array(
-                    'json' => array('ok' => false, 'reason' => 'Code ticket manquant.'),
+                    'json' => array('ok' => false, 'reason' => 'Confirmation refusée : le code ticket est manquant.'),
                 ));
             }
             if ($codeTicket === '' && !empty($codesPost)) {
@@ -5512,8 +5580,13 @@
                 $seedCode = !empty($codesPost) ? $codesPost[0] : $codeTicket;
                 $freres = $this->m_tamponcode->lookup_freres_retour_confirm($ekey, $seedCode);
                 if (empty($freres)) {
+                    $refus = $this->_confirm_refus_lookup($ekey, $seedCode, false);
                     return $this->load->view('beagle/pages/_programme/json', array(
-                        'json' => array('ok' => false, 'reason' => 'Retour introuvable ou déjà confirmé.'),
+                        'json' => array(
+                            'ok' => false,
+                            'error' => isset($refus['error']) ? $refus['error'] : 'refus',
+                            'reason' => isset($refus['reason']) ? $refus['reason'] : 'Confirmation refusée.',
+                        ),
                     ));
                 }
                 $attendus = array();
@@ -5532,7 +5605,7 @@
                             return $this->load->view('beagle/pages/_programme/json', array(
                                 'json' => array(
                                     'ok' => false,
-                                    'reason' => 'Code hors ticket transit : ' . $cf,
+                                    'reason' => 'Confirmation refusée : le code ' . $cf . ' n’appartient pas à ce ticket transit.',
                                 ),
                             ));
                         }
@@ -5542,7 +5615,7 @@
                             return $this->load->view('beagle/pages/_programme/json', array(
                                 'json' => array(
                                     'ok' => false,
-                                    'reason' => 'Ticket transit : tous les codes retour sont obligatoires.',
+                                    'reason' => 'Confirmation refusée : ce ticket transit exige tous les codes retour.',
                                 ),
                             ));
                         }
@@ -5602,7 +5675,7 @@
                     return $this->load->view('beagle/pages/_programme/json', array(
                         'json' => array(
                             'ok' => false,
-                            'reason' => 'Ce code ticket est déjà enregistré dans le système.',
+                            'reason' => 'Confirmation refusée : ce code ticket est déjà enregistré. Il ne peut pas être confirmé comme code provenant d’ailleurs.',
                         ),
                     ));
                 }
@@ -5621,7 +5694,7 @@
                     return $this->load->view('beagle/pages/_programme/json', array(
                         'json' => array(
                             'ok' => false,
-                            'reason' => 'Téléphone, nom et prénom obligatoires pour un code d’ailleurs.',
+                            'reason' => 'Confirmation refusée : téléphone, nom et prénom sont obligatoires pour un code provenant d’ailleurs.',
                         ),
                     ));
                 }
@@ -5629,7 +5702,7 @@
                     return $this->load->view('beagle/pages/_programme/json', array(
                         'json' => array(
                             'ok' => false,
-                            'reason' => 'Type et numéro de document obligatoires pour un code d’ailleurs.',
+                            'reason' => 'Confirmation refusée : le type et le numéro de document sont obligatoires pour un code provenant d’ailleurs.',
                         ),
                     ));
                 }
@@ -5637,7 +5710,7 @@
                     return $this->load->view('beagle/pages/_programme/json', array(
                         'json' => array(
                             'ok' => false,
-                            'reason' => 'Précisez le type de document (Autre).',
+                            'reason' => 'Confirmation refusée : précisez le type de document lorsque vous choisissez Autre.',
                         ),
                     ));
                 }
@@ -5680,14 +5753,14 @@
                 $gadestOd = trim((string) $this->input->post('gadest'));
                 if ($gaexpOd === '' || $gadestOd === '') {
                     return $this->load->view('beagle/pages/_programme/json', array(
-                        'json' => array('ok' => false, 'reason' => 'Trajet (départ / arrivée) manquant.'),
+                        'json' => array('ok' => false, 'reason' => 'Confirmation refusée : le trajet de départ et d’arrivée est manquant.'),
                     ));
                 }
             }
 
             if ($clientId <= 0) {
                 return $this->load->view('beagle/pages/_programme/json', array(
-                    'json' => array('ok' => false, 'reason' => 'Client introuvable.'),
+                    'json' => array('ok' => false, 'reason' => 'Confirmation refusée : le client de ce retour est introuvable.'),
                 ));
             }
 
@@ -5703,7 +5776,7 @@
                     return $this->load->view('beagle/pages/_programme/json', array(
                         'json' => array(
                             'ok' => false,
-                            'reason' => 'Siège déjà occupé sur le segment ' . ($si + 1) . '.',
+                            'reason' => 'Confirmation refusée : le siège choisi est déjà occupé sur le segment ' . ($si + 1) . '.',
                         ),
                     ));
                 }
